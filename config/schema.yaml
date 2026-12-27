@@ -7,7 +7,7 @@ columns:
   - no_of_employees: int
   - yr_of_estab: int
   - region_of_employment: category
-  - prevailing_wage: int
+  - prevailing_wage: float
   - unit_of_wage: category
   - full_time_position: category
   - case_status: category
@@ -52,3 +52,17 @@ oh_columns:
 transform_columns:
   - no_of_employees
   - company_age
+# Raw benchmark contract. Non-positive employee counts are known data-quality
+# errors and will be converted to missing values inside the training pipeline.
+allowed_categories:
+  continent: [Africa, Asia, Europe, North America, Oceania, South America]
+  education_of_employee: ["Bachelor's", "Master's", High School, Doctorate]
+  has_job_experience: ["Y", "N"]
+  requires_job_training: ["Y", "N"]
+  region_of_employment: [Northeast, South, West, Midwest, Island]
+  unit_of_wage: [Year, Hour, Week, Month]
+  full_time_position: ["Y", "N"]
+  case_status: [Certified, Denied]
+
+# This range belongs to the frozen historical dataset, not current applications.
+benchmark_establishment_year_range: [1800, 2016]

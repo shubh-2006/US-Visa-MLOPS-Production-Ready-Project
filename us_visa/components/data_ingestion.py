@@ -1,111 +1,76 @@
-import os
-import sys
+"""Fetch the dataset and restore the frozen notebook split."""
 
-from pandas import DataFrame
-from sklearn.model_selection import train_test_split
+import hashlib
+import logging
+from pathlib import Path
 
-from us_visa.entity.config_entity import DataIngestionConfig
+import pandas as pd
+
 from us_visa.entity.artifact_entity import DataIngestionArtifact
-from us_visa.exception import USvisaException
-from us_visa.logger import logging
-from us_visa.data_access.usvisa_data import USvisaData
+from us_visa.entity.config_entity import DataIngestionConfig
+from us_visa.utils.dataset_contract import (
+    expected_columns, read_json, read_schema, split_from_manifest, write_json
+)
 
+logger = logging.getLogger(__name__)
 
 
 class DataIngestion:
-    def __init__(self,data_ingestion_config:DataIngestionConfig=DataIngestionConfig()):
-        """
-        :param data_ingestion_config: configuration for data ingestion
-        """
-        try:
-            self.data_ingestion_config = data_ingestion_config
-        except Exception as e:
-            raise USvisaException(e,sys)
-        
+    def __init__(self, data_ingestion_config: DataIngestionConfig | None = None):
+        self.data_ingestion_config = data_ingestion_config or DataIngestionConfig()
 
-    
-    def export_data_into_feature_store(self)->DataFrame:
-        """
-        Method Name :   export_data_into_feature_store
-        Description :   This method exports data from mongodb to csv file
-        
-        Output      :   data is returned as artifact of data ingestion components
-        On Failure  :   Write an exception log and then raise an exception
-        """
-        try:
-            logging.info(f"Exporting data from mongodb")
-            usvisa_data = USvisaData()
-            dataframe = usvisa_data.export_collection_as_dataframe(collection_name=
-                                                                   self.data_ingestion_config.collection_name)
-            logging.info(f"Shape of dataframe: {dataframe.shape}")
-            feature_store_file_path  = self.data_ingestion_config.feature_store_file_path
-            dir_path = os.path.dirname(feature_store_file_path)
-            os.makedirs(dir_path,exist_ok=True)
-            logging.info(f"Saving exported data into feature store file path: {feature_store_file_path}")
-            dataframe.to_csv(feature_store_file_path,index=False,header=True)
-            return dataframe
+    def _load_source(self) -> pd.DataFrame:
+        config = self.data_ingestion_config
+        if config.source == "csv":
+            return pd.read_csv(config.csv_file_path)
 
-        except Exception as e:
-            raise USvisaException(e,sys)
-        
+        from us_visa.data_access.usvisa_data import USvisaData
 
-    def split_data_as_train_test(self,dataframe: DataFrame) ->None:
-        """
-        Method Name :   split_data_as_train_test
-        Description :   This method splits the dataframe into train set and test set based on split ratio 
-        
-        Output      :   Folder is created in s3 bucket
-        On Failure  :   Write an exception log and then raise an exception
-        """
-        logging.info("Entered split_data_as_train_test method of Data_Ingestion class")
+        return USvisaData().export_collection_as_dataframe(config.collection_name)
 
-        try:
-            train_set, test_set = train_test_split(dataframe, test_size=self.data_ingestion_config.train_test_split_ratio)
-            logging.info("Performed train test split on the dataframe")
-            logging.info(
-                "Exited split_data_as_train_test method of Data_Ingestion class"
-            )
-            dir_path = os.path.dirname(self.data_ingestion_config.training_file_path)
-            os.makedirs(dir_path,exist_ok=True)
-            
-            logging.info(f"Exporting train and test file path.")
-            train_set.to_csv(self.data_ingestion_config.training_file_path,index=False,header=True)
-            test_set.to_csv(self.data_ingestion_config.testing_file_path,index=False,header=True)
+    def initiate_data_ingestion(self) -> DataIngestionArtifact:
+        config = self.data_ingestion_config
+        frame = self._load_source()
+        schema = read_schema(config.schema_file_path)
+        manifest = read_json(config.split_manifest_path)
 
-            logging.info(f"Exported train and test file path.")
-        except Exception as e:
-            raise USvisaException(e, sys) from e
-        
+        # Validate contents and membership before writing any split artifacts.
+        splits, fingerprint = split_from_manifest(frame, schema, manifest)
+        targets = {
+            "train": config.training_file_path,
+            "validation": config.validation_file_path,
+            "test": config.testing_file_path,
+        }
+        raw_path = Path(config.feature_store_file_path)
+        raw_path.parent.mkdir(parents=True, exist_ok=True)
+        frame[expected_columns(schema)].to_csv(raw_path, index=False)
+        for name, split in splits.items():
+            path = Path(targets[name])
+            path.parent.mkdir(parents=True, exist_ok=True)
+            split.to_csv(path, index=False)
 
+        source_file_hash = (
+            hashlib.sha256(Path(config.csv_file_path).read_bytes()).hexdigest()
+            if config.source == "csv" else None
+        )
+        metadata = {
+            "source": config.source,
+            "row_count": len(frame),
+            "dataset_sha256": fingerprint,
+            "source_csv_sha256": source_file_hash,
+            "manifest_source_csv_sha256": manifest["source_csv_sha256"],
+            "split_manifest": str(config.split_manifest_path),
+            "counts": {name: len(split) for name, split in splits.items()},
+        }
+        write_json(config.metadata_file_path, metadata)
+        logger.info("Ingestion completed: %s", metadata["counts"])
 
-    
-    def initiate_data_ingestion(self) ->DataIngestionArtifact:
-        """
-        Method Name :   initiate_data_ingestion
-        Description :   This method initiates the data ingestion components of training pipeline 
-        
-        Output      :   train set and test set are returned as the artifacts of data ingestion components
-        On Failure  :   Write an exception log and then raise an exception
-        """
-        logging.info("Entered initiate_data_ingestion method of Data_Ingestion class")
-
-        try:
-            dataframe = self.export_data_into_feature_store()
-
-            logging.info("Got the data from mongodb")
-
-            self.split_data_as_train_test(dataframe)
-
-            logging.info("Performed train test split on the dataset")
-
-            logging.info(
-                "Exited initiate_data_ingestion method of Data_Ingestion class"
-            )
-
-            data_ingestion_artifact = DataIngestionArtifact(trained_file_path=self.data_ingestion_config.training_file_path,
-            test_file_path=self.data_ingestion_config.testing_file_path)
-            
-            logging.info(f"Data ingestion artifact: {data_ingestion_artifact}")
-            return data_ingestion_artifact
-        except Exception as e:
-            raise USvisaException(e, sys) from e
+        return DataIngestionArtifact(
+            trained_file_path=config.training_file_path,
+            test_file_path=config.testing_file_path,
+            validation_file_path=config.validation_file_path,
+            feature_store_file_path=config.feature_store_file_path,
+            split_manifest_path=config.split_manifest_path,
+            metadata_file_path=config.metadata_file_path,
+            dataset_sha256=fingerprint,
+        )
