@@ -1,0 +1,35 @@
+digraph Architecture {
+  graph [bgcolor="#ffffff", fontname="DejaVu Sans", fontcolor="#18343a",
+         fontsize=24, labelloc=t, labeljust=l, pad=0.24, nodesep=0.34,
+         ranksep=0.42, splines=polyline, rankdir=TB, newrank=true]
+  node [shape=box, style="rounded,filled", color="#a6b9be", fillcolor="#f7faf9",
+        fontname="DejaVu Sans", fontcolor="#19383e", fontsize=13,
+        margin="0.20,0.13", penwidth=1.15]
+  edge [color="#647d82", fontcolor="#405a61", fontname="DejaVu Sans",
+        fontsize=10, arrowsize=0.72, penwidth=1.1]
+  label="Data transformation | Feature and preprocessing contract"
+input [label="DataIngestionArtifact\nTrain / validation / test paths + fingerprint", fillcolor="#d9eee7", color="#8fb9ac"]
+quality [label="DataValidationArtifact\nValidation status + quality report", fillcolor="#d9eee7", color="#8fb9ac"]
+cfg [label="DataTransformationConfig\nTransformation artifact directory", fillcolor="#edf0fa", color="#b2bcdc"]
+verify [label="DataTransformation\nCheck validation status and report fingerprint"]
+input -> verify; quality -> verify; cfg -> verify
+gate [label="Valid data\ncontract?", shape=diamond, fillcolor="#fff0d9", color="#c19c65"]
+fail [label="Reject invalid data", fillcolor="#fbe9e6", color="#c88e83"]
+verify -> gate; gate -> fail [label="No"]
+contract [label="Define feature contract\n9 inputs; Certified = 0, Denied = 1"]
+gate -> contract [label="Yes"]
+exclude [label="Excluded from model inputs\ncase_id: identifier\ncontinent: aggregate audit only\ncase_status: target"]
+clean [label="Define cleaner\nNonpositive employee counts → missing"]
+contract -> exclude; contract -> clean
+numeric [label="Numeric pipeline (3)\nno_of_employees · yr_of_estab\nprevailing_wage\nMedian imputation + standard scaling"]
+category [label="Categorical pipeline (6)\nEducation · job experience · training\nRegion · wage unit · full-time position\nMode imputation + one-hot encoding\nIgnore unknown categories"]
+clean -> numeric; clean -> category
+preprocess [label="ColumnTransformer inside Pipeline\nAll learned preprocessing fitted only within\neach training fold, never globally"]
+numeric -> preprocess; category -> preprocess
+record [label="feature_contract.json\nFeatures, exclusions, target mapping,\nfold-local fit, dataset SHA-256, no resampling", fillcolor="#d9eee7", color="#8fb9ac"]
+preprocess -> record; exclude -> record
+artifact [label="DataTransformationArtifact\nRaw split paths + feature contract + fingerprint\nNo fitted arrays exported", fillcolor="#d9eee7", color="#8fb9ac", penwidth=1.8]
+record -> artifact
+note [label="Pipeline is constructed by the trainer.\nTransformation stage records the contract,\nnot a globally fitted preprocessing object.", fillcolor="#edf0fa", color="#b2bcdc"]
+{rank=same; preprocess; note}
+}

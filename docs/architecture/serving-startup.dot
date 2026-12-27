@@ -1,0 +1,37 @@
+digraph Architecture {
+  graph [bgcolor="#ffffff", fontname="DejaVu Sans", fontcolor="#18343a",
+         fontsize=24, labelloc=t, labeljust=l, pad=0.24, nodesep=0.34,
+         ranksep=0.42, splines=polyline, rankdir=TB, newrank=true]
+  node [shape=box, style="rounded,filled", color="#a6b9be", fillcolor="#f7faf9",
+        fontname="DejaVu Sans", fontcolor="#19383e", fontsize=13,
+        margin="0.20,0.13", penwidth=1.15]
+  edge [color="#647d82", fontcolor="#405a61", fontname="DejaVu Sans",
+        fontsize=10, arrowsize=0.72, penwidth=1.1]
+  label="FastAPI startup | Trusted pinned model"
+config [label="Settings.from_env\nUSVISA_MODEL_VERSION · full trusted SHA-256\nUSVISA_MODEL_BACKEND = cache / local / s3", fillcolor="#edf0fa", color="#b2bcdc"]
+fetch [label="load_model_service\nFetch selected version when backend ≠ cache"]
+cache [label="artifact/model_cache/<version>\nManifest and 3 payload files", shape=cylinder, fillcolor="#e3f1ed"]
+config -> fetch -> cache
+verify [label="Verify manifest identity and all file sizes / SHA-256\nValidate metadata, dataset, evaluation and frozen recipe"]
+cache -> verify
+runtime [label="Verify runtime compatibility\nPython major/minor · exact library versions"]
+verify -> runtime
+load [label="joblib.load exact verified bytes\nCheck calibration, model type, classes, parameters\nFeature/target contract and threshold"]
+runtime -> load
+warm [label="Construct ModelService\nWarm up on fixed hypothetical scenario"]
+load -> warm
+ready [label="Startup successful?", shape=diamond, fillcolor="#fff0d9", color="#c19c65"]
+warm -> ready
+fail [label="Model unavailable\n/ready → 503; model routes → 503\n/health remains 200", fillcolor="#fbe9e6", color="#c88e83"]
+ready -> fail [label="No / any startup error"]
+loaded [label="In-memory ModelService\nModel, metadata, evaluation, version", fillcolor="#d9eee7", color="#8fb9ac"]
+ready -> loaded [label="Yes"]
+reports [label="reports/research/\nManifest + comparison, nested, diagnostics reports", fillcolor="#edf0fa", color="#b2bcdc"]
+research [label="load_research\nLF-normalized hashes and protocol\nMatch dataset/version and registered metrics"]
+loaded -> research; reports -> research
+decision [label="Research\nverified?", shape=diamond, fillcolor="#fff0d9", color="#c19c65"]
+research -> decision
+available [label="Model ready + aggregate research", fillcolor="#d9eee7", color="#8fb9ac"]
+unavailable [label="Model remains ready\nResearch endpoint returns 404", fillcolor="#f0f3f3"]
+decision -> available [label="Yes"]; decision -> unavailable [label="No"]
+}

@@ -1,0 +1,40 @@
+digraph Architecture {
+  graph [bgcolor="#ffffff", fontname="DejaVu Sans", fontcolor="#18343a",
+         fontsize=24, labelloc=t, labeljust=l, pad=0.24, nodesep=0.34,
+         ranksep=0.42, splines=polyline, rankdir=TB, newrank=true]
+  node [shape=box, style="rounded,filled", color="#a6b9be", fillcolor="#f7faf9",
+        fontname="DejaVu Sans", fontcolor="#19383e", fontsize=13,
+        margin="0.20,0.13", penwidth=1.15]
+  edge [color="#647d82", fontcolor="#405a61", fontname="DejaVu Sans",
+        fontsize=10, arrowsize=0.72, penwidth=1.1]
+  label="Model registry | Registration, verification and promotion"
+run [label="Completed local experiment\nrun_summary.json + candidate.joblib\nmodel_metadata.json + evaluation_report.json", fillcolor="#d9eee7", color="#8fb9ac"]
+operator [label="Operator selects backend and run\nscripts.model_registry register\nS3 requires --confirm-upload", fillcolor="#edf0fa", color="#b2bcdc"]
+prepare [label="prepare_candidate\nRequire completed run with historical holdout\nValidate hashes, frozen config, contracts, counts and metrics"]
+run -> prepare; operator -> prepare
+gate [label="Valid\ncandidate?", shape=diamond, fillcolor="#fff0d9", color="#c19c65"]
+reject [label="Reject incomplete / inconsistent run", fillcolor="#fbe9e6", color="#c88e83"]
+prepare -> gate; gate -> reject [label="No"]
+manifest [label="Build canonical manifest\nModel/dataset hashes · file sizes and SHA-256\nVersion = SHA-256 of canonical manifest"]
+gate -> manifest [label="Yes"]
+storage [label="LocalStore / S3Store\nmodel-registry/v1/versions/<version>/\nWrite 3 immutable objects; manifest.json last", shape=cylinder, fillcolor="#e3f1ed"]
+manifest -> storage
+verify [label="verify(version)\nManifest identity · all artifact hashes, sizes\nCross-report consistency; no deserialization"]
+storage -> verify
+fetch [label="fetch(version)\nValidate cache hits, re-fetch invalid/missing files\nAtomic local writes and verified manifest"]
+cache [label="artifact/model_cache/<version>/\n3 payloads + manifest.json", fillcolor="#d9eee7", color="#8fb9ac"]
+verify -> fetch [label="explicit pinned version"]; fetch -> cache
+pin [label="FastAPI uses trusted explicit version\nNever resolves pointer on startup", fillcolor="#edf0fa", color="#b2bcdc"]
+cache -> pin
+subgraph cluster_pointer {
+  label="Separate operator-controlled pointer"; color="#c9d8d6"; style=rounded; fontsize=15
+  promote [label="promote / rollback\n--confirm + --expect-current\nVerify target version (if non-null)"]
+  cas [label="Current pointer matches expectation\nand conditional write succeeds?", shape=box, fillcolor="#fff0d9", color="#c19c65"]
+  conflict [label="Conflict: operation makes no pointer write", fillcolor="#fbe9e6", color="#c88e83"]
+  pointer [label="model-registry/v1/benchmark-active.json\nCurrent / previous version · change ID · time", fillcolor="#d9eee7", color="#8fb9ac"]
+  promote -> cas; cas -> conflict [label="No"]; cas -> pointer [label="Yes"]
+}
+verify -> promote [label="separate explicit operation", style=dashed]
+legacy [label="Legacy S3 model.pkl\nUnchanged; never loaded by this registry", fillcolor="#f0f3f3"]
+{rank=same; storage; legacy}
+}

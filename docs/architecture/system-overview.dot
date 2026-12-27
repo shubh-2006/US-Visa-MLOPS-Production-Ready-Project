@@ -1,0 +1,41 @@
+digraph Architecture {
+  graph [bgcolor="#ffffff", fontname="DejaVu Sans", fontcolor="#18343a",
+         fontsize=24, labelloc=t, labeljust=l, pad=0.24, nodesep=0.34,
+         ranksep=0.42, splines=polyline, rankdir=TB, newrank=true]
+  node [shape=box, style="rounded,filled", color="#a6b9be", fillcolor="#f7faf9",
+        fontname="DejaVu Sans", fontcolor="#19383e", fontsize=13,
+        margin="0.20,0.13", penwidth=1.15]
+  edge [color="#647d82", fontcolor="#405a61", fontname="DejaVu Sans",
+        fontsize=10, arrowsize=0.72, penwidth=1.1]
+  label="EasyVisa Lab | System architecture"
+source [label="EasyVisa CSV / MongoDB\n25,480 historical records", shape=cylinder, fillcolor="#e3f1ed"]
+ingest [label="Ingestion and data validation\nSchema · snapshot SHA-256 · frozen case IDs"]
+train [label="Training · 60%\n15,288 records", fillcolor="#d9eee7", color="#8fb9ac"]
+val [label="Validation · 20%\n5,096 records", fillcolor="#d9eee7", color="#8fb9ac"]
+hold [label="Historical holdout · 20%\n5,096 records", fillcolor="#d9eee7", color="#8fb9ac"]
+source -> ingest
+ingest -> train; ingest -> val; ingest -> hold
+{rank=same; train; val; hold}
+cv [label="Offline ML research\nRepeated CV · nested model selection"]
+fit [label="Frozen model trainer\nBalanced RF + sigmoid calibration\nFold-local preprocessing"]
+evaluation [label="Fixed-model evaluation\nValidation + explicit holdout reproduction"]
+train -> cv; train -> fit
+val -> evaluation; hold -> evaluation [label="explicit flag"]
+fit -> evaluation [label="candidate"]
+run [label="Completed local experiment\nCandidate · metadata · evaluation", fillcolor="#d9eee7", color="#8fb9ac"]
+evaluation -> run
+registry [label="Explicit registration\nLocal backend / AWS S3\nContent-addressed immutable versions", shape=cylinder, fillcolor="#e3f1ed"]
+run -> registry
+cache [label="Verified pinned model cache", fillcolor="#d9eee7", color="#8fb9ac"]
+registry -> cache [label="fetch by version"]
+diagnostics [label="Offline fixed-model diagnostics\nValidation / holdout metrics and uncertainty\nValidation-only sensitivity analysis"]
+cache -> diagnostics
+reports [label="Versioned aggregate research reports\nComparison · nested · diagnostics", fillcolor="#d9eee7", color="#8fb9ac"]
+cv -> reports; diagnostics -> reports
+pin [label="USVISA_MODEL_VERSION\nTrusted full version", fillcolor="#edf0fa", color="#b2bcdc"]
+api [label="FastAPI · verified startup\nIn-memory model and research snapshot"]
+pin -> api; cache -> api; reports -> api
+frontend [label="EasyVisa Lab dashboard\nScenario lab · Experiments · Evaluation\nDiagnostics · Subgroup audit · Model details", fillcolor="#d9eee7", color="#8fb9ac"]
+api -> frontend [label="HTTP"]
+{rank=same; cache; pin}
+}

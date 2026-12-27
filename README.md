@@ -1,5 +1,7 @@
 # US-Visa-MLOPS-Production-Ready-Project
 
+[Architecture diagrams](docs/architecture/README.md)
+
 
 Anaconda: https://www.anaconda.com/
 Vs code: https://code.visualstudio.com/download

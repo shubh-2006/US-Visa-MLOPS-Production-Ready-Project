@@ -1,0 +1,46 @@
+digraph Architecture {
+  graph [bgcolor="#ffffff", fontname="DejaVu Sans", fontcolor="#18343a",
+         fontsize=24, labelloc=t, labeljust=l, pad=0.24, nodesep=0.34,
+         ranksep=0.42, splines=polyline, rankdir=TB, newrank=true]
+  node [shape=box, style="rounded,filled", color="#a6b9be", fillcolor="#f7faf9",
+        fontname="DejaVu Sans", fontcolor="#19383e", fontsize=13,
+        margin="0.20,0.13", penwidth=1.15]
+  edge [color="#647d82", fontcolor="#405a61", fontname="DejaVu Sans",
+        fontsize=10, arrowsize=0.72, penwidth=1.1]
+  label="ML research | Selection and fixed-model diagnostics"
+frozen [label="Verified historical dataset\nFrozen split manifest + snapshot fingerprint", fillcolor="#d9eee7", color="#8fb9ac"]
+training [label="Training partition · 15,288 rows\nValidation / holdout excluded from selection"]
+pinned [label="Pinned verified registry candidate\nValidation and historical holdout · 5,096 each", fillcolor="#d9eee7", color="#8fb9ac"]
+frozen -> training; frozen -> pinned [label="score fixed model only"]
+subgraph cluster_repeated {
+  label="Repeated paired cross-validation"; color="#c9d8d6"; style=rounded; fontsize=15
+  compare [label="scripts.compare_models\n12 recipes · 3 seeds · 3 folds\n108 fit tasks"]
+  fit [label="Identical outer splits across recipes\nFit all preprocessing on fold training rows"]
+  assess [label="Score held-out fold\nRank by average precision (AP)\nReport mean ± fold SD and paired changes"]
+  compreport [label="comparison_report.json", fillcolor="#d9eee7", color="#8fb9ac"]
+  compare -> fit -> assess -> compreport
+}
+subgraph cluster_nested {
+  label="Nested model selection"; color="#c9d8d6"; style=rounded; fontsize=15
+  tune [label="scripts.tune_models · 3 outer folds\nComparison report SHA-256 recorded\n10,192 outer-fit / 5,096 outer-score"]
+  dev [label="80% · development · 8,153\n3 inner folds: select hyperparameters by AP"]
+  cal [label="10% · calibration · 1,019\nFit sigmoid / isotonic maps; include no calibration"]
+  select [label="10% · selection · 1,020\nChoose calibration by Brier\nChoose threshold by macro F1"]
+  lock [label="Lock fitted procedure\nScore untouched outer fold\nCompare RF, CatBoost, logistic\nand frozen RF reference (all outer-fit rows)"]
+  nestreport [label="nested_report.json\nOuter-fold metrics and selected settings", fillcolor="#d9eee7", color="#8fb9ac"]
+  tune -> dev -> cal -> select -> lock -> nestreport
+}
+subgraph cluster_diag {
+  label="Frozen-model analysis"; color="#c9d8d6"; style=rounded; fontsize=15
+  diag [label="scripts.analyze_frozen_model\nVerify stored partition metrics and matrices"]
+  both [label="Both partitions\n1,000 row-bootstrap replicates, calibration, ROC, PR\nSubgroup rates + Wilson intervals"]
+  validation [label="Validation only\nPermutation importance, threshold sweep,\nreweighting stress tests"]
+  diagreport [label="diagnostics_report.json\nNo fit, selection or promotion", fillcolor="#d9eee7", color="#8fb9ac"]
+  diag -> both; diag -> validation; both -> diagreport; validation -> diagreport
+}
+training -> compare; training -> tune
+pinned -> diag
+
+snapshot [label="Reviewed aggregate snapshot in reports/research/\nThree JSON reports + manifest with LF-normalized checksums\nAPI matches dataset, pinned version and registered evaluation", fillcolor="#d9eee7", color="#8fb9ac", penwidth=1.8]
+compreport -> snapshot; nestreport -> snapshot; diagreport -> snapshot
+}

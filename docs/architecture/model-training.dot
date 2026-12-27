@@ -1,0 +1,38 @@
+digraph Architecture {
+  graph [bgcolor="#ffffff", fontname="DejaVu Sans", fontcolor="#18343a",
+         fontsize=24, labelloc=t, labeljust=l, pad=0.24, nodesep=0.34,
+         ranksep=0.42, splines=polyline, rankdir=TB, newrank=true]
+  node [shape=box, style="rounded,filled", color="#a6b9be", fillcolor="#f7faf9",
+        fontname="DejaVu Sans", fontcolor="#19383e", fontsize=13,
+        margin="0.20,0.13", penwidth=1.15]
+  edge [color="#647d82", fontcolor="#405a61", fontname="DejaVu Sans",
+        fontsize=10, arrowsize=0.72, penwidth=1.1]
+  label="Model trainer | Fold-local calibrated Random Forest"
+data [label="DataTransformationArtifact\nRaw training path + dataset SHA-256", fillcolor="#d9eee7", color="#8fb9ac"]
+cfg [label="ModelTrainerConfig + config/model.yaml\nMust equal FROZEN_CONFIG", fillcolor="#edf0fa", color="#b2bcdc"]
+train [label="load_xy(train.csv)\n15,288 rows · 9 features\nCertified = 0, Denied = 1"]
+data -> train
+fold [label="CalibratedClassifierCV\n3 shuffled stratified folds, seed 42"]
+train -> fold; cfg -> fold
+subgraph cluster_fit {
+  label="Repeat for each fold"; color="#c9d8d6"; style=rounded; fontsize=15
+  fit [label="Fold training rows"]
+  cal [label="Held-out calibration rows"]
+  pipe [label="Clone and fit full preprocessing pipeline\nCleaner · imputation · scaling · encoding"]
+  rf [label="Fit RandomForestClassifier\n100 trees · max depth 14 · min leaf 5\nbalanced_subsample · seed 42"]
+  scores [label="Predict raw probabilities\non held-out calibration rows"]
+  sigmoid [label="Fit sigmoid calibration on held-out scores\nand labels, without refitting the base pipeline"]
+  fit -> pipe -> rf -> scores -> sigmoid
+  cal -> scores
+}
+fold -> fit; fold -> cal
+ensemble [label="3 fitted calibrated pipelines\nAverage class probabilities at inference"]
+sigmoid -> ensemble
+bundle [label="candidate.joblib\nModel + threshold 0.40 + feature/target contract\nDataset SHA-256", fillcolor="#d9eee7", color="#8fb9ac"]
+meta [label="model_metadata.json\nModel hash · frozen config · runtime versions\nTraining count and dataset fingerprint", fillcolor="#d9eee7", color="#8fb9ac"]
+ensemble -> bundle -> meta
+artifact [label="ModelTrainerArtifact\nCandidate path · metadata path · model SHA-256", fillcolor="#d9eee7", color="#8fb9ac", penwidth=1.8]
+bundle -> artifact; meta -> artifact
+note [label="Validation and holdout never enter fit.\nNo resampling or threshold tuning occurs here.", fillcolor="#edf0fa", color="#b2bcdc"]
+{rank=same; fold; note}
+}

@@ -1,0 +1,38 @@
+digraph Architecture {
+  graph [bgcolor="#ffffff", fontname="DejaVu Sans", fontcolor="#18343a",
+         fontsize=24, labelloc=t, labeljust=l, pad=0.24, nodesep=0.34,
+         ranksep=0.42, splines=polyline, rankdir=TB, newrank=true]
+  node [shape=box, style="rounded,filled", color="#a6b9be", fillcolor="#f7faf9",
+        fontname="DejaVu Sans", fontcolor="#19383e", fontsize=13,
+        margin="0.20,0.13", penwidth=1.15]
+  edge [color="#647d82", fontcolor="#405a61", fontname="DejaVu Sans",
+        fontsize=10, arrowsize=0.72, penwidth=1.1]
+  label="Model evaluation | Fixed historical candidate"
+cfg [label="ModelEvaluationConfig\n--evaluate-holdout (default: off)", fillcolor="#edf0fa", color="#b2bcdc"]
+model [label="ModelTrainerArtifact\ncandidate.joblib + model_metadata.json", fillcolor="#d9eee7", color="#8fb9ac"]
+data [label="DataTransformationArtifact\nValidation and reserved test paths", fillcolor="#d9eee7", color="#8fb9ac"]
+check [label="ModelEvaluation.initiate_model_evaluation\nVerify local candidate hash and metadata"]
+cfg -> check; model -> check; data -> check
+load [label="Load local candidate · check bundle\nFormat, feature/label mapping, dataset and threshold"]
+check -> load
+valid [label="Valid\ncontract?", shape=diamond, fillcolor="#fff0d9", color="#c19c65"]
+reject [label="Stop evaluation", fillcolor="#fbe9e6", color="#c88e83"]
+load -> valid; valid -> reject [label="No"]
+val [label="Validation\n5,096 unresampled records"]
+holdgate [label="Explicit\nholdout flag?", shape=diamond, fillcolor="#fff0d9", color="#c19c65"]
+test [label="Reserved historical holdout\n5,096 unresampled records"]
+skipped [label="Holdout = null", fillcolor="#f0f3f3"]
+valid -> val [label="Yes"]; valid -> holdgate [label="Yes"]
+holdgate -> test [label="Yes"]; holdgate -> skipped [label="No"]
+score [label="evaluate_partition\nP(Denied) from fitted bundle\nHistorical class: Denied if score ≥ 0.40"]
+val -> score; test -> score
+hard [label="Class metrics\nAccuracy · macro F1 · balanced accuracy\nDenied recall · classification report\nConfusion matrix (Certified, Denied)"]
+prob [label="Probability metrics\nROC-AUC · average precision · Brier"]
+group [label="Continent audit\nDenied recall · false denied rate · macro F1\nSuppress rates below class support of 20"]
+score -> hard; score -> prob; score -> group
+report [label="evaluation_report.json\nPartition results + model/dataset hashes\nHistorical benchmark, not external validation", fillcolor="#d9eee7", color="#8fb9ac"]
+hard -> report; prob -> report; group -> report; skipped -> report [constraint=false]
+artifact [label="ModelEvaluationArtifact\nReport path · holdout evaluated", fillcolor="#d9eee7", color="#8fb9ac"]
+summary [label="run_summary.json\nCompleted local experiment · not_promoted\nNo registry writes or automatic promotion", fillcolor="#d9eee7", color="#8fb9ac"]
+report -> artifact -> summary
+}
