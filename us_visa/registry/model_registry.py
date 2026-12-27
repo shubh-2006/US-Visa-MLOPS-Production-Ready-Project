@@ -123,6 +123,23 @@ def prepare_candidate(run_dir):
     return digest(canonical_json(manifest)), manifest, payloads
 
 
+def parse_manifest(raw, version):
+    require(is_hash(version), "Expected a full 64-character registry version.")
+    require(digest(raw) == version, "Manifest identity mismatch.")
+    manifest = json.loads(raw)
+    require(canonical_json(manifest) == raw, "Manifest is not in canonical form.")
+    require(manifest.get("registry_format") == 1
+            and is_hash(manifest.get("dataset_sha256")) and is_hash(manifest.get("model_sha256"))
+            and set(manifest.get("files", {})) == set(FILES),
+            "Unsupported registry manifest.")
+    for descriptor in manifest["files"].values():
+        require(is_hash(descriptor.get("sha256")) and type(descriptor.get("size_bytes")) is int
+                and 0 < descriptor["size_bytes"] <= MAX_BYTES, "Invalid registry manifest descriptor.")
+    require(manifest["files"]["candidate.joblib"]["sha256"] == manifest["model_sha256"],
+            "Manifest candidate hash mismatch.")
+    return manifest
+
+
 class ModelRegistry:
     def __init__(self, store, cache_dir="artifact/model_cache"):
         self.store = store
@@ -146,19 +163,7 @@ class ModelRegistry:
 
     def manifest(self, version):
         raw, _ = self.store.get(version_key(version, "manifest.json"))
-        require(digest(raw) == version, "Manifest identity mismatch.")
-        manifest = json.loads(raw)
-        require(canonical_json(manifest) == raw, "Manifest is not in canonical form.")
-        require(manifest.get("registry_format") == 1
-                and is_hash(manifest.get("dataset_sha256")) and is_hash(manifest.get("model_sha256"))
-                and set(manifest.get("files", {})) == set(FILES),
-                "Unsupported registry manifest.")
-        for descriptor in manifest["files"].values():
-            require(is_hash(descriptor.get("sha256")) and type(descriptor.get("size_bytes")) is int
-                    and 0 < descriptor["size_bytes"] <= MAX_BYTES, "Invalid registry manifest descriptor.")
-        require(manifest["files"]["candidate.joblib"]["sha256"] == manifest["model_sha256"],
-                "Manifest candidate hash mismatch.")
-        return manifest
+        return parse_manifest(raw, version)
 
     def verify(self, version):
         manifest = self.manifest(version)
