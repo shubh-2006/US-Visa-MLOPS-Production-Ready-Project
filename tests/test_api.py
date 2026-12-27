@@ -126,6 +126,7 @@ class APITests(unittest.TestCase):
                 status, info = await request(app, "/api/model")
                 self.assertEqual((status, info["version"]), (200, self.settings.model_version))
                 self.assertEqual(info["holdout"]["n"], 5096)
+                self.assertEqual(info["training_config"], FROZEN_CONFIG)
                 for _ in range(3):
                     status, result = await request(app, "/api/predict", "POST", SCENARIO)
                     self.assertEqual(status, 200)

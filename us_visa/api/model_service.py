@@ -140,6 +140,7 @@ class ModelService:
             "model_name": "Balanced Random Forest", "calibration": "Sigmoid",
             "threshold": self.threshold, "feature_names": FEATURES,
             "label_order": self.evaluation["label_order"], "trained_rows": self.metadata["trained_rows"],
+            "training_config": self.metadata["experiment"],
             "runtime_versions": self.metadata["versions"], "validation": self.evaluation["validation"],
             "holdout": self.evaluation["holdout"], "purpose": PURPOSE,
         }

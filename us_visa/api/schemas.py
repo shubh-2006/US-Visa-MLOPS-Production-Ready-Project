@@ -84,6 +84,27 @@ class PartitionSummary(BaseModel):
     minimum_class_support_for_audit: int
 
 
+class ForestConfig(BaseModel):
+    n_estimators: int
+    max_depth: int
+    min_samples_leaf: int
+    class_weight: str
+    n_jobs: int
+
+
+class CalibrationConfig(BaseModel):
+    method: Literal["sigmoid"]
+    folds: int
+
+
+class TrainingConfig(BaseModel):
+    experiment_id: str
+    seed: int
+    calibration: CalibrationConfig
+    threshold: float
+    model: ForestConfig
+
+
 class ModelInfoResponse(BaseModel):
     version: str
     dataset_sha256: str
@@ -95,6 +116,7 @@ class ModelInfoResponse(BaseModel):
     feature_names: list[str]
     label_order: list[str]
     trained_rows: int
+    training_config: TrainingConfig
     runtime_versions: dict[str, str]
     validation: PartitionSummary
     holdout: PartitionSummary

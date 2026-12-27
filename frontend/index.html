@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Explore the frozen EasyVisa historical machine-learning benchmark.">
+  <title>EasyVisa Lab — Historical ML benchmark</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="#scenario" aria-label="EasyVisa Lab, scenario lab">
+        <span class="brand-mark" aria-hidden="true"><span>E</span><span>V</span></span>
+        <span class="brand-text">EasyVisa <strong>Lab</strong><small>Historical ML benchmark</small></span>
+      </a>
+      <nav class="navigation" aria-label="Workspace navigation">
+        <a href="#scenario" data-view="scenario" aria-current="page"><span class="nav-icon" aria-hidden="true">◫</span> Scenario lab</a>
+        <a href="#evaluation" data-view="evaluation"><span class="nav-icon" aria-hidden="true">▥</span> Evaluation</a>
+        <a href="#audit" data-view="audit"><span class="nav-icon" aria-hidden="true">≡</span> Subgroup audit</a>
+        <a href="#model" data-view="model"><span class="nav-icon" aria-hidden="true">◈</span> Model details</a>
+      </nav>
+    </aside>
+    <main class="workspace" id="main" tabindex="-1">
+      <header class="topbar">
+        <div class="top-status"><span class="status-dot" id="top-dot" aria-hidden="true"></span><span id="top-status" role="status">Connecting</span></div>
+        <button type="button" id="refresh-model" class="secondary-button small-button">Refresh status</button>
+      </header>
+      <div class="content">
+        <div id="connection-error" class="connection-error" role="alert" hidden><div><strong>Benchmark service unavailable</strong><p id="connection-message"></p></div><button type="button" class="secondary-button" id="retry-model">Retry</button></div>
+
+        <section id="view-scenario" class="view" aria-labelledby="scenario-title">
+          <div class="page-heading">
+            <div><h1 id="scenario-title">Scenario lab</h1></div>
+            <a class="text-link" href="#evaluation">Model performance <span aria-hidden="true">→</span></a>
+          </div>
+          <div class="metric-strip" aria-label="Holdout performance">
+            <article class="summary-metric"><span>Holdout accuracy</span><strong id="summary-accuracy">—</strong></article>
+            <article class="summary-metric"><span>Holdout macro F1</span><strong id="summary-f1">—</strong></article>
+            <article class="summary-metric"><span>Holdout ROC-AUC</span><strong id="summary-auc">—</strong></article>
+            <article class="summary-metric"><span>Holdout records</span><strong id="summary-count">—</strong></article>
+          </div>
+          <div class="scenario-grid">
+            <section class="panel scenario-form-panel" aria-labelledby="inputs-title">
+              <div class="panel-header"><div><h2 id="inputs-title">Input parameters</h2></div><button type="button" class="secondary-button small-button" id="load-example">Load hourly example</button></div>
+              <form id="scenario-form">
+                <fieldset>
+                  <legend>Employee profile</legend>
+                  <div class="fields-grid">
+                    <label class="field full">Education level<select name="education_of_employee" required><option value="High School">High school</option><option value="Bachelor's" selected>Bachelor's degree</option><option value="Master's">Master's degree</option><option value="Doctorate">Doctorate</option></select></label>
+                    <label class="field">Prior job experience<select name="has_job_experience" required><option value="Y" selected>Yes</option><option value="N">No</option></select></label>
+                    <label class="field">Job training required<select name="requires_job_training" required><option value="N" selected>No</option><option value="Y">Yes</option></select></label>
+                  </div>
+                </fieldset>
+                <fieldset>
+                  <legend>Employment details</legend>
+                  <div class="fields-grid">
+                    <label class="field">Number of employees<input name="no_of_employees" type="number" min="1" max="602069" step="1" value="2000" required></label>
+                    <label class="field">Year established<input name="yr_of_estab" type="number" min="1800" max="2016" step="1" value="2000" required><span class="field-hint">1800–2016 (historical range)</span></label>
+                    <label class="field">Region of employment<select name="region_of_employment" required><option>Northeast</option><option selected>South</option><option>West</option><option>Midwest</option><option>Island</option></select></label>
+                    <label class="field">Employment type<select name="full_time_position" required><option value="Y" selected>Full-time</option><option value="N">Part-time</option></select></label>
+                    <label class="field">Prevailing wage (USD)<input name="prevailing_wage" type="number" min="2.1367" max="319210.27" step="any" value="65000" required></label>
+                    <label class="field">Wage unit<select name="unit_of_wage" required><option selected>Year</option><option>Month</option><option>Week</option><option>Hour</option></select></label>
+                  </div>
+                </fieldset>
+                <div class="form-actions"><button id="run-scenario" type="submit" class="primary-button" disabled><span id="run-label">Run scenario</span><span class="button-arrow" aria-hidden="true">→</span></button><button type="reset" class="secondary-button reset-button">Reset</button></div>
+                <p id="form-error" role="alert" class="form-error" hidden></p>
+              </form>
+            </section>
+            <section class="panel result-panel" aria-labelledby="result-title">
+              <div class="panel-header"><div><h2 id="result-title">Model output</h2></div></div>
+              <div id="result-empty" class="empty-result" role="status">
+                <h3>No result</h3><p>Run a hypothetical scenario.</p>
+              </div>
+              <div id="result-content" hidden aria-live="polite">
+                <div class="result-hero">
+                  <div class="result-kicker">Predicted historical label</div><h3 id="result-label">—</h3>
+                </div>
+                <div class="probability-list" aria-label="Calibrated class probabilities">
+                  <h3>Calibrated probabilities</h3>
+                  <div class="prob-row"><span><i class="swatch certified"></i> Certified</span><strong id="prob-certified">—</strong></div>
+                  <div class="prob-row"><span><i class="swatch denied"></i> Denied</span><strong id="prob-denied">—</strong></div>
+                  <div class="prob-stack" role="img" id="prob-stack" aria-label="Model probability distribution"><span class="certified" id="prob-certified-bar"></span><span class="denied" id="prob-denied-bar"></span></div>
+                </div>
+                <div class="threshold-section">
+                  <div class="inline-title"><strong>Denied score vs threshold</strong><span id="threshold-text">—</span></div>
+                  <div class="threshold-track" id="threshold-track" role="img" aria-label="Denied score and classification threshold">
+                    <span class="threshold-zone"></span><i id="threshold-marker" class="threshold-marker"></i><i id="score-marker" class="score-marker"></i>
+                  </div>
+                  <div class="scale-labels"><span>0%</span><span>100%</span></div>
+                  <p class="microcopy">Denied when the score is at or above the threshold.</p>
+                </div>
+                <div class="result-meta"><div><span>Inference time</span><strong id="result-latency">—</strong></div><div><span>Model version</span><code id="result-version">—</code></div></div>
+              </div>
+              <div class="notice"><span class="notice-icon" aria-hidden="true">i</span><p><strong>Historical benchmark only.</strong> Hypothetical inputs; not a real visa eligibility assessment or approval probability.</p></div>
+            </section>
+          </div>
+        </section>
+
+        <section class="view" id="view-evaluation" hidden aria-labelledby="evaluation-title">
+          <div class="page-heading"><div><h1 id="evaluation-title">Evaluation</h1></div><div class="segmented" role="group" aria-label="Evaluation partition"><button data-partition="validation" type="button" aria-pressed="false">Validation</button><button data-partition="holdout" type="button" aria-pressed="true">Holdout</button></div></div>
+          <div class="evaluation-metrics" id="evaluation-metrics" aria-label="Evaluation metrics"></div>
+          <div class="evaluation-grid">
+            <section class="panel matrix-panel"><div class="panel-header"><div><h2>Confusion matrix</h2></div><span class="panel-meta" id="matrix-count">—</span></div>
+              <div class="matrix-wrap"><table class="matrix" id="confusion-matrix"><caption>Actual and predicted labels, counts</caption><thead><tr><th scope="col">Actual ↓ / Predicted →</th><th scope="col">Certified</th><th scope="col">Denied</th></tr></thead><tbody><tr><th scope="row">Certified</th><td id="matrix-00">—</td><td id="matrix-01">—</td></tr><tr><th scope="row">Denied</th><td id="matrix-10">—</td><td id="matrix-11">—</td></tr></tbody></table></div>
+              <div class="matrix-legend"><span><i class="swatch certified"></i> Correct classification</span><span><i class="swatch denied"></i> Misclassification</span></div>
+            </section>
+            <section class="panel class-panel" aria-labelledby="class-title">
+              <div class="panel-header"><h2 id="class-title">Class performance</h2></div>
+              <div class="table-scroll"><table class="class-table">
+                <caption class="sr-only">Precision, recall, F1 and support by historical class</caption>
+                <thead><tr><th scope="col">Class</th><th scope="col">Precision</th><th scope="col">Recall</th><th scope="col">F1</th><th scope="col">Support</th></tr></thead>
+                <tbody id="class-rows"><tr><td colspan="5">—</td></tr></tbody>
+              </table></div>
+              <div class="divider"></div>
+              <h3>Always-Certified baseline</h3>
+              <dl class="detail-list baseline-list"><div><dt>Accuracy</dt><dd id="baseline-accuracy">—</dd></div><div><dt>Macro F1</dt><dd id="baseline-f1">—</dd></div></dl>
+            </section>
+          </div>
+          <div class="notice wide-notice"><span class="notice-icon" aria-hidden="true">i</span><p>Historical data only. Holdout: reserved 20%; no temporal or external validation.</p></div>
+        </section>
+
+        <section class="view" id="view-audit" hidden aria-labelledby="audit-title">
+          <div class="page-heading"><div><h1 id="audit-title">Subgroup audit</h1><p>Continent is excluded from model inputs and retained for aggregate auditing.</p></div><div class="segmented" role="group" aria-label="Audit partition"><button data-partition="validation" type="button" aria-pressed="false">Validation</button><button data-partition="holdout" type="button" aria-pressed="true">Holdout</button></div></div>
+          <section class="panel audit-panel"><div class="panel-header"><div><h2>Group-level performance</h2><p id="audit-support"></p></div></div>
+            <div class="table-scroll"><table class="audit-table"><caption class="sr-only">Historical subgroup performance</caption><thead><tr><th scope="col">Continent</th><th scope="col" class="numeric">Records</th><th scope="col" class="numeric">Certified</th><th scope="col" class="numeric">Denied</th><th scope="col" title="Actual denied records classified as denied">Denied recall</th><th scope="col" title="Actual certified records classified as denied">False denied rate</th><th scope="col" class="numeric">Macro F1</th></tr></thead><tbody id="audit-rows"><tr><td colspan="7" class="empty-table">Waiting for model data</td></tr></tbody></table></div>
+            <p class="microcopy">Denied recall: correctly classified denied records / actual denied records. False denied rate: certified records classified as denied / actual certified records. — = insufficient class support.</p>
+          </section>
+          <div class="notice wide-notice"><span class="notice-icon" aria-hidden="true">i</span><p>Excluding continent does not establish fairness. Small samples produce unstable rates; group differences are descriptive, not causal.</p></div>
+        </section>
+
+        <section class="view" id="view-model" hidden aria-labelledby="model-title">
+          <div class="page-heading"><div><h1 id="model-title">Model details</h1></div><a class="text-link" href="/docs" target="_blank" rel="noopener">Open API docs <span aria-hidden="true">↗</span></a></div>
+          <div class="model-grid">
+            <section class="panel model-profile"><div class="panel-header"><div><h2 id="model-name">Model</h2><p id="model-calibration">Awaiting metadata</p></div></div>
+              <dl class="detail-list"><div><dt>Experiment ID</dt><dd id="model-experiment">—</dd></div><div><dt>Decision threshold</dt><dd id="model-threshold">—</dd></div><div><dt>Training records</dt><dd id="model-train">—</dd></div><div><dt>Validation records</dt><dd id="model-val">—</dd></div><div><dt>Holdout records</dt><dd id="model-test">—</dd></div></dl>
+              <div class="divider"></div><h3>Training configuration</h3><dl class="detail-list" id="training-config"></dl>
+              <div class="divider"></div><h3>Runtime versions</h3><dl class="detail-list" id="runtime-versions"></dl>
+            </section>
+            <section class="panel identity-panel"><div class="panel-header"><div><h2>Artifact identity</h2></div></div>
+              <div class="hash-block"><span class="hash-label">Registry version</span><div class="hash-row"><code id="model-version">—</code><button type="button" class="secondary-button small-button copy-button" data-copy="model-version" disabled>Copy</button></div></div>
+              <div class="hash-block"><span class="hash-label">Model SHA-256</span><div class="hash-row"><code id="model-sha">—</code><button type="button" class="secondary-button small-button copy-button" data-copy="model-sha" disabled>Copy</button></div></div>
+              <div class="hash-block"><span class="hash-label">Dataset fingerprint</span><div class="hash-row"><code id="dataset-sha">—</code><button type="button" class="secondary-button small-button copy-button" data-copy="dataset-sha" disabled>Copy</button></div></div>
+              <p class="microcopy" id="copy-status" role="status"></p><div class="divider"></div><h3>Model features</h3><ul class="feature-list" id="feature-list"></ul>
+              <p class="source-link">Dataset: <a href="https://www.kaggle.com/datasets/moro23/easyvisa-dataset" target="_blank" rel="noopener noreferrer">EasyVisa (moro23, Kaggle) ↗</a></p>
+            </section>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+  <noscript><p class="noscript">This dashboard needs JavaScript to connect to the model API.</p></noscript>
+</body>
+</html>

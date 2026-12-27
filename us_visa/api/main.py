@@ -2,10 +2,12 @@
 
 from contextlib import asynccontextmanager
 import logging
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from us_visa.api.config import Settings
@@ -16,6 +18,7 @@ from us_visa.api.schemas import (
 )
 
 logger = logging.getLogger(__name__)
+FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
 
 
 def create_app(settings=None, loader=load_model_service):
@@ -57,10 +60,11 @@ def create_app(settings=None, loader=load_model_service):
             raise HTTPException(status_code=503, detail="Benchmark model is not ready.")
         return service
 
+    application.mount("/assets", StaticFiles(directory=FRONTEND_DIR), name="frontend-assets")
+
     @application.get("/", include_in_schema=False)
     def root():
-        return {"service": "EasyVisa Historical Benchmark", "docs": "/docs",
-                "health": "/health", "ready": "/ready", "model": "/api/model", "purpose": PURPOSE}
+        return FileResponse(FRONTEND_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
     @application.get("/health", response_model=HealthResponse, tags=["Status"])
     def health():
