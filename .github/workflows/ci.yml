@@ -36,22 +36,33 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           package-manager-cache: false
+
+      - name: Create isolated Python environment
+        run: |
+          python -c "import os, pathlib, venv; root = pathlib.Path(os.environ['RUNNER_TEMP']) / 'easyvisa-venv'; venv.create(root, with_pip=True); scripts = root / ('Scripts' if os.name == 'nt' else 'bin'); open(os.environ['GITHUB_PATH'], 'a', encoding='utf-8').write(str(scripts) + '\n')"
+
       - name: Install verified dependency versions
         run: |
+          python -c "import sys; assert sys.prefix != sys.base_prefix; print(sys.executable)"
           python -m pip install --only-binary=:all: -r ${{ matrix.requirements }}
           python -m pip check
+
       - name: Require boosting libraries in full ML tests
         if: runner.os == 'Windows'
         run: python -c "import catboost, xgboost, pymongo"
+
       - name: Python tests
         run: python -m unittest discover -s tests -v
+
       - name: Frontend tests
         run: |
           node tests/frontend_metrics.test.cjs
@@ -72,17 +83,28 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+
+      - name: Create isolated Python environment
+        run: |
+          python -c "import os, pathlib, venv; root = pathlib.Path(os.environ['RUNNER_TEMP']) / 'easyvisa-venv'; venv.create(root, with_pip=True); scripts = root / ('Scripts' if os.name == 'nt' else 'bin'); open(os.environ['GITHUB_PATH'], 'a', encoding='utf-8').write(str(scripts) + '\n')"
+
       - name: Install fixture dependencies
         run: |
+          python -c "import sys; assert sys.prefix != sys.base_prefix; print(sys.executable)"
           python -m pip install --only-binary=:all: -r requirements-serving.txt
+          python -m pip check
+
       - name: Build serving image
         run: docker build --tag easyvisa-lab:ci .
+
       - name: Check image contents and non-root user
         run: |
           docker run --rm --entrypoint python easyvisa-lab:ci -c "import os, importlib.util; from pathlib import Path; assert os.geteuid() != 0; assert all(importlib.util.find_spec(p) is None for p in ('catboost', 'xgboost', 'pymongo')); assert not Path('/app/notebook').exists(); assert not any(Path('/app/artifact/model_cache').iterdir())"
+
       - name: Run API smoke test with synthetic fixture
         shell: bash
         run: |
