@@ -1,38 +1,31 @@
-digraph Architecture {
-  graph [bgcolor="#ffffff", fontname="DejaVu Sans", fontcolor="#18343a",
-         fontsize=24, labelloc=t, labeljust=l, pad=0.24, nodesep=0.34,
-         ranksep=0.42, splines=polyline, rankdir=TB, newrank=true]
-  node [shape=box, style="rounded,filled", color="#a6b9be", fillcolor="#f7faf9",
-        fontname="DejaVu Sans", fontcolor="#19383e", fontsize=13,
-        margin="0.20,0.13", penwidth=1.15]
-  edge [color="#647d82", fontcolor="#405a61", fontname="DejaVu Sans",
-        fontsize=10, arrowsize=0.72, penwidth=1.1]
-  label="Model evaluation | Fixed historical candidate"
-cfg [label="ModelEvaluationConfig\n--evaluate-holdout (default: off)", fillcolor="#edf0fa", color="#b2bcdc"]
-model [label="ModelTrainerArtifact\ncandidate.joblib + model_metadata.json", fillcolor="#d9eee7", color="#8fb9ac"]
-data [label="DataTransformationArtifact\nValidation and reserved test paths", fillcolor="#d9eee7", color="#8fb9ac"]
-check [label="ModelEvaluation.initiate_model_evaluation\nVerify local candidate hash and metadata"]
-cfg -> check; model -> check; data -> check
-load [label="Load local candidate · check bundle\nFormat, feature/label mapping, dataset and threshold"]
-check -> load
-valid [label="Valid\ncontract?", shape=diamond, fillcolor="#fff0d9", color="#c19c65"]
-reject [label="Stop evaluation", fillcolor="#fbe9e6", color="#c88e83"]
-load -> valid; valid -> reject [label="No"]
-val [label="Validation\n5,096 unresampled records"]
-holdgate [label="Explicit\nholdout flag?", shape=diamond, fillcolor="#fff0d9", color="#c19c65"]
-test [label="Reserved historical holdout\n5,096 unresampled records"]
-skipped [label="Holdout = null", fillcolor="#f0f3f3"]
-valid -> val [label="Yes"]; valid -> holdgate [label="Yes"]
-holdgate -> test [label="Yes"]; holdgate -> skipped [label="No"]
-score [label="evaluate_partition\nP(Denied) from fitted bundle\nHistorical class: Denied if score ≥ 0.40"]
-val -> score; test -> score
-hard [label="Class metrics\nAccuracy · macro F1 · balanced accuracy\nDenied recall · classification report\nConfusion matrix (Certified, Denied)"]
-prob [label="Probability metrics\nROC-AUC · average precision · Brier"]
-group [label="Continent audit\nDenied recall · false denied rate · macro F1\nSuppress rates below class support of 20"]
-score -> hard; score -> prob; score -> group
-report [label="evaluation_report.json\nPartition results + model/dataset hashes\nHistorical benchmark, not external validation", fillcolor="#d9eee7", color="#8fb9ac"]
-hard -> report; prob -> report; group -> report; skipped -> report [constraint=false]
-artifact [label="ModelEvaluationArtifact\nReport path · holdout evaluated", fillcolor="#d9eee7", color="#8fb9ac"]
-summary [label="run_summary.json\nCompleted local experiment · not_promoted\nNo registry writes or automatic promotion", fillcolor="#d9eee7", color="#8fb9ac"]
-report -> artifact -> summary
+digraph "Model Evaluation" {
+  graph [bgcolor="#ffffff", pad=0.18, nodesep=0.36, ranksep=0.39,
+         rankdir=TB, splines=polyline, newrank=true, fontname="DejaVu Sans",
+         fontsize=16, fontcolor="#253945", compound=true]
+  node [shape=box, style="rounded,filled", fillcolor="#f6f8fa", color="#94a6b4",
+        fontname="DejaVu Sans", fontsize=15, fontcolor="#233847",
+        penwidth=1.2, margin="0.18,0.12"]
+  edge [color="#597282", penwidth=1.25, arrowsize=0.75, fontname="DejaVu Sans",
+        fontsize=11, fontcolor="#40596a"]
+candidate [label="Candidate + metadata", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  verify [label="Verify model hash + contract"]
+  valid [label="Valid?", shape=diamond, style=filled, fillcolor="#fff0d5", color="#c49b58", margin="0.09,0.06"]
+  reject [label="Stop evaluation", fillcolor="#fbe9e6", color="#c68e83"]
+  candidate -> verify -> valid
+  valid -> reject [label="No"]
+  val [label="Validation · 5,096", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  test [label="Holdout · 5,096", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  score [label="Score fixed model\nThreshold 0.40"]
+  valid -> score [label="Yes"]
+  val -> score; test -> score [style=dashed, label="explicit flag"]
+  {rank=same; val; test}
+  cls [label="Class metrics\nConfusion matrix"]
+  prob [label="Probability metrics"]
+  audit [label="Continent audit"]
+  score -> cls; score -> prob; score -> audit
+  {rank=same; cls; prob; audit}
+  report [label="Evaluation report", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  cls -> report; prob -> report; audit -> report
+  summary [label="Run summary", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  report -> summary
 }

@@ -1,46 +1,46 @@
-digraph Architecture {
-  graph [bgcolor="#ffffff", fontname="DejaVu Sans", fontcolor="#18343a",
-         fontsize=24, labelloc=t, labeljust=l, pad=0.24, nodesep=0.34,
-         ranksep=0.42, splines=polyline, rankdir=TB, newrank=true]
-  node [shape=box, style="rounded,filled", color="#a6b9be", fillcolor="#f7faf9",
-        fontname="DejaVu Sans", fontcolor="#19383e", fontsize=13,
-        margin="0.20,0.13", penwidth=1.15]
-  edge [color="#647d82", fontcolor="#405a61", fontname="DejaVu Sans",
-        fontsize=10, arrowsize=0.72, penwidth=1.1]
-  label="ML research | Selection and fixed-model diagnostics"
-frozen [label="Verified historical dataset\nFrozen split manifest + snapshot fingerprint", fillcolor="#d9eee7", color="#8fb9ac"]
-training [label="Training partition · 15,288 rows\nValidation / holdout excluded from selection"]
-pinned [label="Pinned verified registry candidate\nValidation and historical holdout · 5,096 each", fillcolor="#d9eee7", color="#8fb9ac"]
-frozen -> training; frozen -> pinned [label="score fixed model only"]
-subgraph cluster_repeated {
-  label="Repeated paired cross-validation"; color="#c9d8d6"; style=rounded; fontsize=15
-  compare [label="scripts.compare_models\n12 recipes · 3 seeds · 3 folds\n108 fit tasks"]
-  fit [label="Identical outer splits across recipes\nFit all preprocessing on fold training rows"]
-  assess [label="Score held-out fold\nRank by average precision (AP)\nReport mean ± fold SD and paired changes"]
-  compreport [label="comparison_report.json", fillcolor="#d9eee7", color="#8fb9ac"]
-  compare -> fit -> assess -> compreport
-}
-subgraph cluster_nested {
-  label="Nested model selection"; color="#c9d8d6"; style=rounded; fontsize=15
-  tune [label="scripts.tune_models · 3 outer folds\nComparison report SHA-256 recorded\n10,192 outer-fit / 5,096 outer-score"]
-  dev [label="80% · development · 8,153\n3 inner folds: select hyperparameters by AP"]
-  cal [label="10% · calibration · 1,019\nFit sigmoid / isotonic maps; include no calibration"]
-  select [label="10% · selection · 1,020\nChoose calibration by Brier\nChoose threshold by macro F1"]
-  lock [label="Lock fitted procedure\nScore untouched outer fold\nCompare RF, CatBoost, logistic\nand frozen RF reference (all outer-fit rows)"]
-  nestreport [label="nested_report.json\nOuter-fold metrics and selected settings", fillcolor="#d9eee7", color="#8fb9ac"]
-  tune -> dev -> cal -> select -> lock -> nestreport
-}
-subgraph cluster_diag {
-  label="Frozen-model analysis"; color="#c9d8d6"; style=rounded; fontsize=15
-  diag [label="scripts.analyze_frozen_model\nVerify stored partition metrics and matrices"]
-  both [label="Both partitions\n1,000 row-bootstrap replicates, calibration, ROC, PR\nSubgroup rates + Wilson intervals"]
-  validation [label="Validation only\nPermutation importance, threshold sweep,\nreweighting stress tests"]
-  diagreport [label="diagnostics_report.json\nNo fit, selection or promotion", fillcolor="#d9eee7", color="#8fb9ac"]
-  diag -> both; diag -> validation; both -> diagreport; validation -> diagreport
-}
-training -> compare; training -> tune
-pinned -> diag
-
-snapshot [label="Reviewed aggregate snapshot in reports/research/\nThree JSON reports + manifest with LF-normalized checksums\nAPI matches dataset, pinned version and registered evaluation", fillcolor="#d9eee7", color="#8fb9ac", penwidth=1.8]
-compreport -> snapshot; nestreport -> snapshot; diagreport -> snapshot
+digraph "Research Protocol" {
+  graph [bgcolor="#ffffff", pad=0.18, nodesep=0.36, ranksep=0.39,
+         rankdir=TB, splines=polyline, newrank=true, fontname="DejaVu Sans",
+         fontsize=16, fontcolor="#253945", compound=true]
+  node [shape=box, style="rounded,filled", fillcolor="#f6f8fa", color="#94a6b4",
+        fontname="DejaVu Sans", fontsize=15, fontcolor="#233847",
+        penwidth=1.2, margin="0.18,0.12"]
+  edge [color="#597282", penwidth=1.25, arrowsize=0.75, fontname="DejaVu Sans",
+        fontsize=11, fontcolor="#40596a"]
+train [label="Training partition\n15,288 rows", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  fixed [label="Pinned model +\nevaluation partitions", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  subgraph cluster_repeated {
+    label="Repeated CV"; style=rounded; color="#c7d2da"; penwidth=1.0; labeljust=l; fontsize=15; margin=13
+    recipes [label="12 recipes"]
+    cv [label="3 seeds × 3 folds"]
+    ap [label="Rank by AP"]
+    compare [label="Comparison report", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+    recipes -> cv -> ap -> compare
+  }
+  subgraph cluster_nested {
+    label="Nested CV"; style=rounded; color="#c7d2da"; penwidth=1.0; labeljust=l; fontsize=15; margin=13
+    outer [label="3 outer folds"]
+    roles [shape=plain, label=<<TABLE BORDER="0" CELLBORDER="1" CELLSPACING="3" CELLPADDING="8" COLOR="#94a6b4">
+      <TR><TD COLSPAN="2" BORDER="0"><B>Outer-fit partition</B></TD></TR>
+      <TR><TD BGCOLOR="#dceee8">80%</TD><TD ALIGN="LEFT" BGCOLOR="#f6f8fa">Develop · 3 inner folds (AP)</TD></TR>
+      <TR><TD BGCOLOR="#fff0d5">10%</TD><TD ALIGN="LEFT" BGCOLOR="#f6f8fa">Fit calibrator</TD></TR>
+      <TR><TD BGCOLOR="#e8effa">10%</TD><TD ALIGN="LEFT" BGCOLOR="#f6f8fa">Select (Brier + macro F1)</TD></TR>
+    </TABLE>>]
+    score [label="Lock + score\nouter-score fold"]
+    nest [label="Nested report", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+    outer -> roles -> score -> nest
+  }
+  subgraph cluster_diag {
+    label="Fixed-model diagnostics"; style=rounded; color="#c7d2da"; penwidth=1.0; labeljust=l; fontsize=15; margin=13
+    reproduce [label="Verify stored metrics"]
+    uncertainty [label="Both: curves + intervals\nValidation: sensitivity"]
+    diag [label="Diagnostics report", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+    reproduce -> uncertainty -> diag
+  }
+  train -> recipes [lhead=cluster_repeated]; train -> outer [lhead=cluster_nested]
+  fixed -> reproduce [lhead=cluster_diag]
+  {rank=same; train; fixed}
+  reports [label="Reports + manifest", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  {rank=same; compare; nest; diag}
+  compare -> reports; nest -> reports; diag -> reports
 }

@@ -1,36 +1,33 @@
-digraph Architecture {
-  graph [bgcolor="#ffffff", fontname="DejaVu Sans", fontcolor="#18343a",
-         fontsize=24, labelloc=t, labeljust=l, pad=0.24, nodesep=0.34,
-         ranksep=0.42, splines=polyline, rankdir=TB, newrank=true]
-  node [shape=box, style="rounded,filled", color="#a6b9be", fillcolor="#f7faf9",
-        fontname="DejaVu Sans", fontcolor="#19383e", fontsize=13,
-        margin="0.20,0.13", penwidth=1.15]
-  edge [color="#647d82", fontcolor="#405a61", fontname="DejaVu Sans",
-        fontsize=10, arrowsize=0.72, penwidth=1.1]
-  label="FastAPI serving | Dashboard and inference requests"
-browser [label="EasyVisa Lab browser\nGET / · /assets (static HTML, CSS, JS)", fillcolor="#d9eee7", color="#8fb9ac"]
-model [label="In-memory ModelService\nVerified calibrated model, metadata, evaluation", fillcolor="#d9eee7", color="#8fb9ac"]
-status [label="GET /health · GET /ready\nLiveness and model readiness"]
-metadata [label="GET /api/model\nRegistered metadata and evaluation"]
-research [label="GET /api/research\nVerified aggregate research or 404"]
-request [label="POST /api/predict\nHypothetical scenario"]
-browser -> status; browser -> metadata; browser -> research; browser -> request
-model -> metadata; model -> research [style=dashed, label="startup match"]
-validate [label="PredictionRequest\nValidate 9 input fields"]
-invalid [label="422 · input invalid", fillcolor="#fbe9e6", color="#c88e83"]
-request -> validate
-schema [label="Valid?", shape=diamond, fillcolor="#fff0d9", color="#c19c65"]
-validate -> schema
-schema -> invalid [label="No"]
-capacity [label="Model ready and\nslot available?", shape=diamond, fillcolor="#fff0d9", color="#c19c65"]
-schema -> capacity [label="Yes"]; model -> capacity [style=dashed, label="semaphore(2)"]
-busy [label="503 · model unavailable or busy", fillcolor="#fbe9e6", color="#c88e83"]
-capacity -> busy [label="No"]
-infer [label="ModelService.predict\nDataFrame → fitted calibrated pipelines\nAverage P(Denied); Denied if ≥ 0.40"]
-capacity -> infer [label="Yes"]
-error [label="500 · inference failure", fillcolor="#fbe9e6", color="#c88e83"]
-result [label="PredictionResponse\nHistorical class · calibrated probabilities\nThreshold · version · latency · purpose", fillcolor="#d9eee7", color="#8fb9ac"]
-infer -> result [label="OK"]; infer -> error [label="Error"]
-release [label="Release slot in finally\nHTTP result returned to browser"]
-result -> release; error -> release
+digraph "Serving Requests" {
+  graph [bgcolor="#ffffff", pad=0.18, nodesep=0.36, ranksep=0.39,
+         rankdir=TB, splines=polyline, newrank=true, fontname="DejaVu Sans",
+         fontsize=16, fontcolor="#253945", compound=true]
+  node [shape=box, style="rounded,filled", fillcolor="#f6f8fa", color="#94a6b4",
+        fontname="DejaVu Sans", fontsize=15, fontcolor="#233847",
+        penwidth=1.2, margin="0.18,0.12"]
+  edge [color="#597282", penwidth=1.25, arrowsize=0.75, fontname="DejaVu Sans",
+        fontsize=11, fontcolor="#40596a"]
+browser [label="EasyVisa Lab", fillcolor="#dceee8", color="#6ba18e"]
+  api [label="FastAPI"]
+  browser -> api [dir=both, label="HTTP"]
+  get [label="GET\nDashboard + read routes"]
+  post [label="POST /api/predict"]
+  api -> get; api -> post
+  validate [label="Input valid?", shape=diamond, style=filled, fillcolor="#fff0d5", color="#c49b58", margin="0.09,0.06"]
+  invalid [label="422 · Invalid input", fillcolor="#fbe9e6", color="#c68e83"]
+  post -> validate
+  {rank=same; validate; invalid}
+  validate -> invalid [label="No", constraint=false]
+  ready [label="Ready + free\ninference slot?", shape=diamond, style=filled, fillcolor="#fff0d5", color="#c49b58", margin="0.09,0.06"]
+  validate -> ready [label="Yes"]
+  busy [label="503 · Unavailable", fillcolor="#fbe9e6", color="#c68e83"]
+  {rank=same; ready; busy}
+  ready -> busy [label="No", constraint=false]
+  model [label="Calibrated model", fillcolor="#dceee8", color="#6ba18e"]
+  predict [label="Predict probabilities\nApply threshold 0.40"]
+  ready -> predict [label="Yes"]; model -> predict
+  {rank=same; predict; model}
+  response [label="200 · Result\nLabel, scores, version, latency", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  error [label="500 · Inference error", fillcolor="#fbe9e6", color="#c68e83"]
+  predict -> response [label="OK"]; predict -> error [label="Error"]
 }

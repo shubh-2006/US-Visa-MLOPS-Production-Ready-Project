@@ -1,10 +1,6 @@
 # Architecture
 
-EasyVisa Lab is an offline historical classification benchmark with a read-only FastAPI application. Training, research, artifact registration and inference are separate workflows.
-
-## System overview
-
-![EasyVisa Lab system architecture](system-overview.svg)
+![System architecture](system-overview.svg)
 
 ## Component diagrams
 
@@ -15,34 +11,36 @@ EasyVisa Lab is an offline historical classification benchmark with a read-only 
 | [Data transformation](data-transformation.svg) | [data_transformation.py](../../us_visa/components/data_transformation.py) |
 | [Model training](model-training.svg) | [model_trainer.py](../../us_visa/components/model_trainer.py) |
 | [Model evaluation](model-evaluation.svg) | [model_evaluation.py](../../us_visa/components/model_evaluation.py) |
-| [Research protocol](research-protocol.svg) | [experiments/](../../us_visa/experiments/), [research reports](../../reports/research/) |
-| [Model registry](model-registry.svg) | [registry/](../../us_visa/registry/), [model_registry.py CLI](../../scripts/model_registry.py) |
+| [Research protocol](research-protocol.svg) | [experiments/](../../us_visa/experiments/), [reports/](../../reports/research/) |
+| [Model registry](model-registry.svg) | [registry/](../../us_visa/registry/), [registry CLI](../../scripts/model_registry.py) |
 | [FastAPI startup](serving-startup.svg) | [model_service.py](../../us_visa/api/model_service.py), [research.py](../../us_visa/api/research.py) |
-| [Serving requests](serving-requests.svg) | [main.py](../../us_visa/api/main.py), [schemas.py](../../us_visa/api/schemas.py), [frontend/](../../frontend/) |
+| [Serving requests](serving-requests.svg) | [main.py](../../us_visa/api/main.py), [schemas.py](../../us_visa/api/schemas.py) |
 
-Green denotes data, persisted artifacts or available model state; blue denotes configuration and contracts; amber denotes checks or decisions; red denotes failed operations. White/neutral boxes denote processing steps. Solid arrows show the main flow, while dashed arrows denote ancillary dependencies or separate operations.
+Green represents data or available results, blue represents configuration or selection, amber represents decisions or calibration folds, and red represents failure states. Dashed arrows represent optional inputs or separate operations.
 
-## Configuration and artifacts
+## Pipeline contracts
 
-Configurations and artifact dataclasses live in [config_entity.py](../../us_visa/entity/config_entity.py) and [artifact_entity.py](../../us_visa/entity/artifact_entity.py). [TrainPipeline](../../us_visa/pipline/training_pipeline.py) orchestrates the local experiment. Each completed experiment writes a run summary under `artifact/experiments/<run-id>/`.
+[TrainPipeline](../../us_visa/pipline/training_pipeline.py) orchestrates each local experiment using shared [config](../../us_visa/entity/config_entity.py) and [artifact](../../us_visa/entity/artifact_entity.py) entities.
 
-| Stage | Persisted outputs |
+| Stage | Outputs |
 | --- | --- |
-| Ingestion | `data_ingestion/feature_store/EasyVisa.csv`, `data_ingestion/ingested/{train,validation,test}.csv`, `ingestion_metadata.json` |
-| Validation | `data_validation/quality_report.json` |
-| Transformation | `data_transformation/feature_contract.json` |
-| Training | `model_trainer/candidate.joblib`, `model_trainer/model_metadata.json` |
-| Evaluation | `model_evaluation/evaluation_report.json`, root `run_summary.json` |
-| Registry | `model-registry/v1/versions/<version>/` (three payloads and manifest) |
-| Serving | `artifact/model_cache/<version>/` (verified payloads and manifest) |
+| Ingestion | Source snapshot, three partition CSVs, ingestion metadata |
+| Validation | `quality_report.json` |
+| Transformation | Raw split paths, `feature_contract.json` |
+| Training | `candidate.joblib`, `model_metadata.json` |
+| Evaluation | `evaluation_report.json`, `run_summary.json` |
+| Registry | Three payloads and a version manifest |
+| Research | Comparison, nested CV and diagnostics reports with checksums |
 
-The split manifest fixes 15,288 training, 5,096 validation and 5,096 historical holdout records. The registered model reproduces the frozen notebook recipe; the holdout was previously evaluated and is not independent temporal or external validation. Repeated and nested CV use only the training partition. Diagnostics use the fixed registered model; validation-only permutation, threshold and distribution sensitivity analyses do not modify it.
+- The split manifest fixes partition membership and the canonical dataset fingerprint. Non-positive employee counts are retained as quality warnings and imputed from training-fold statistics. Temporal drift is not measured from random splits of a single historical dataset.
+- Transformation records the feature contract; the trainer fits preprocessing inside the calibration folds. Validation and holdout remain unresampled.
+- Nested CV reserves 80% of each outer-fit split for development, 10% for calibration and 10% for method/threshold selection. The frozen reference uses all outer-fit rows and the same outer-score folds.
+- Registration requires a completed run with explicit holdout evaluation. The manifest is written last. Promotion and rollback use a conditional pointer update; serving uses the explicitly configured version, not that pointer.
+- FastAPI verifies artifact integrity and runtime compatibility before deserialization. Research reports must match the loaded model, dataset and evaluation. Missing research leaves inference available; `/api/research` returns 404. Liveness (`/health`) is independent of model readiness (`/ready`). Inference slots are released even on failure.
 
-Registry registration does not change the benchmark pointer. Serving loads the explicitly pinned version, not the pointer or the legacy S3 object. Hash checks establish integrity; serialized model artifacts must still originate from a trusted workflow. No request triggers training.
+## Diagram sources
 
-## Editing the diagrams
-
-The SVG files render directly on GitHub. Each has an editable Graphviz DOT source with the same basename. With Graphviz installed and `dot` on PATH, regenerate the SVG files from the repository root:
+Each SVG has a matching Graphviz DOT source. Regenerate the diagrams from the repository root:
 
 ```powershell
 Get-ChildItem docs/architecture/*.dot | ForEach-Object {
@@ -50,6 +48,4 @@ Get-ChildItem docs/architecture/*.dot | ForEach-Object {
 }
 ```
 
-Graphviz versions and installed fonts can affect layout. Check the SVGs after editing.
-
-The [course reference diagrams](../../flowcharts/) are retained separately. These diagrams describe the implemented benchmark, not an unverified deployment or monitoring architecture.
+[Course reference diagrams](../../flowcharts/) are retained separately.

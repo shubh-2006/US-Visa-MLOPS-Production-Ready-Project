@@ -1,38 +1,33 @@
-digraph Architecture {
-  graph [bgcolor="#ffffff", fontname="DejaVu Sans", fontcolor="#18343a",
-         fontsize=24, labelloc=t, labeljust=l, pad=0.24, nodesep=0.34,
-         ranksep=0.42, splines=polyline, rankdir=TB, newrank=true]
-  node [shape=box, style="rounded,filled", color="#a6b9be", fillcolor="#f7faf9",
-        fontname="DejaVu Sans", fontcolor="#19383e", fontsize=13,
-        margin="0.20,0.13", penwidth=1.15]
-  edge [color="#647d82", fontcolor="#405a61", fontname="DejaVu Sans",
-        fontsize=10, arrowsize=0.72, penwidth=1.1]
-  label="Model trainer | Fold-local calibrated Random Forest"
-data [label="DataTransformationArtifact\nRaw training path + dataset SHA-256", fillcolor="#d9eee7", color="#8fb9ac"]
-cfg [label="ModelTrainerConfig + config/model.yaml\nMust equal FROZEN_CONFIG", fillcolor="#edf0fa", color="#b2bcdc"]
-train [label="load_xy(train.csv)\n15,288 rows · 9 features\nCertified = 0, Denied = 1"]
-data -> train
-fold [label="CalibratedClassifierCV\n3 shuffled stratified folds, seed 42"]
-train -> fold; cfg -> fold
-subgraph cluster_fit {
-  label="Repeat for each fold"; color="#c9d8d6"; style=rounded; fontsize=15
-  fit [label="Fold training rows"]
-  cal [label="Held-out calibration rows"]
-  pipe [label="Clone and fit full preprocessing pipeline\nCleaner · imputation · scaling · encoding"]
-  rf [label="Fit RandomForestClassifier\n100 trees · max depth 14 · min leaf 5\nbalanced_subsample · seed 42"]
-  scores [label="Predict raw probabilities\non held-out calibration rows"]
-  sigmoid [label="Fit sigmoid calibration on held-out scores\nand labels, without refitting the base pipeline"]
-  fit -> pipe -> rf -> scores -> sigmoid
-  cal -> scores
-}
-fold -> fit; fold -> cal
-ensemble [label="3 fitted calibrated pipelines\nAverage class probabilities at inference"]
-sigmoid -> ensemble
-bundle [label="candidate.joblib\nModel + threshold 0.40 + feature/target contract\nDataset SHA-256", fillcolor="#d9eee7", color="#8fb9ac"]
-meta [label="model_metadata.json\nModel hash · frozen config · runtime versions\nTraining count and dataset fingerprint", fillcolor="#d9eee7", color="#8fb9ac"]
-ensemble -> bundle -> meta
-artifact [label="ModelTrainerArtifact\nCandidate path · metadata path · model SHA-256", fillcolor="#d9eee7", color="#8fb9ac", penwidth=1.8]
-bundle -> artifact; meta -> artifact
-note [label="Validation and holdout never enter fit.\nNo resampling or threshold tuning occurs here.", fillcolor="#edf0fa", color="#b2bcdc"]
-{rank=same; fold; note}
+digraph "Model Training" {
+  graph [bgcolor="#ffffff", pad=0.18, nodesep=0.36, ranksep=0.39,
+         rankdir=TB, splines=polyline, newrank=true, fontname="DejaVu Sans",
+         fontsize=16, fontcolor="#253945", compound=true]
+  node [shape=box, style="rounded,filled", fillcolor="#f6f8fa", color="#94a6b4",
+        fontname="DejaVu Sans", fontsize=15, fontcolor="#233847",
+        penwidth=1.2, margin="0.18,0.12"]
+  edge [color="#597282", penwidth=1.25, arrowsize=0.75, fontname="DejaVu Sans",
+        fontsize=11, fontcolor="#40596a"]
+train [label="Train · 15,288 rows", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  config [label="Frozen model config", fillcolor="#e8effa", color="#92a8c8", shape=note, style=filled]
+  folds [shape=plain, label=<<TABLE BORDER="0" CELLBORDER="1" CELLSPACING="3" CELLPADDING="8" COLOR="#94a6b4">
+    <TR><TD COLSPAN="4" BORDER="0"><B>3 stratified folds</B></TD></TR>
+    <TR><TD BGCOLOR="#f6f8fa"><B>1</B></TD><TD BGCOLOR="#fff0d5" WIDTH="83">Calibrate</TD><TD BGCOLOR="#dceee8" WIDTH="83">Fit</TD><TD BGCOLOR="#dceee8" WIDTH="83">Fit</TD></TR><TR><TD BGCOLOR="#f6f8fa"><B>2</B></TD><TD BGCOLOR="#dceee8" WIDTH="83">Fit</TD><TD BGCOLOR="#fff0d5" WIDTH="83">Calibrate</TD><TD BGCOLOR="#dceee8" WIDTH="83">Fit</TD></TR><TR><TD BGCOLOR="#f6f8fa"><B>3</B></TD><TD BGCOLOR="#dceee8" WIDTH="83">Fit</TD><TD BGCOLOR="#dceee8" WIDTH="83">Fit</TD><TD BGCOLOR="#fff0d5" WIDTH="83">Calibrate</TD></TR></TABLE>>]
+  train -> folds; config -> folds
+  subgraph cluster_each {
+    label="Per fold"; style=rounded; color="#c7d2da"; penwidth=1.0; labeljust=l; fontsize=15; margin=13
+    fit [label="Fit preprocessing + RF"]
+    held [label="Calibration rows", fillcolor="#dceee8", color="#6ba18e"]
+    raw [label="Held-out scores + labels"]
+    cal [label="Fit sigmoid calibrator"]
+    fit -> raw; held -> raw
+    {rank=same; fit; held}
+    raw -> cal
+  }
+  folds -> fit [label="2 folds"]; folds -> held [label="1 fold"]
+  ensemble [label="3 calibrated pipelines\nAverage probabilities"]
+  cal -> ensemble
+  bundle [label="Candidate model\nThreshold 0.40", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  meta [label="Model metadata", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  ensemble -> bundle; ensemble -> meta
+  {rank=same; bundle; meta}
 }
