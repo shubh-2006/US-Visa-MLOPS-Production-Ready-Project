@@ -12,6 +12,7 @@ from starlette.concurrency import run_in_threadpool
 
 from us_visa.api.config import Settings
 from us_visa.api.model_service import ModelBusy, StartupError, load_model_service
+from us_visa.api.research import ResearchUnavailable, load_research
 from us_visa.api.schemas import (
     PURPOSE, ErrorResponse, HealthResponse, ModelInfoResponse, PredictionRequest,
     PredictionResponse, ReadinessResponse,
@@ -27,6 +28,7 @@ def create_app(settings=None, loader=load_model_service):
         active_settings = settings or Settings.from_env()
         application.state.service = None
         application.state.reason = None
+        application.state.research = None
         try:
             application.state.service = await run_in_threadpool(loader, active_settings)
             logger.info("Pinned benchmark model loaded.")
@@ -37,8 +39,14 @@ def create_app(settings=None, loader=load_model_service):
             # Provider/credential exceptions may contain sensitive diagnostics.
             application.state.reason = "Model startup failed. Check artifact access and configuration."
             logger.error("Benchmark startup failed (%s).", type(exc).__name__)
+        if application.state.service is not None:
+            try:
+                application.state.research = await run_in_threadpool(load_research, application.state.service)
+            except ResearchUnavailable:
+                logger.info("Research snapshot unavailable for the loaded model.")
         yield
         application.state.service = None
+        application.state.research = None
 
     application = FastAPI(
         title="EasyVisa Historical Benchmark API",
@@ -84,6 +92,17 @@ def create_app(settings=None, loader=load_model_service):
                      responses={503: {"model": ErrorResponse}})
     def model_info():
         return require_model().model_info()
+
+    @application.get("/api/research", tags=["Research"],
+                     summary="Verified aggregate research for the pinned benchmark",
+                     responses={404: {"model": ErrorResponse}, 503: {"model": ErrorResponse}})
+    def research(response: Response):
+        require_model()
+        snapshot = getattr(application.state, "research", None)
+        if snapshot is None:
+            raise HTTPException(status_code=404, detail="No verified research snapshot for this model version.")
+        response.headers["Cache-Control"] = "no-store"
+        return snapshot
 
     @application.post("/api/predict", response_model=PredictionResponse, tags=["Benchmark"],
                       summary="Simulate a hypothetical historical scenario",

@@ -7,13 +7,33 @@ const pct = (n, digits = 1) => Number.isFinite(n) ? (n * 100).toFixed(digits) + 
 const fixed = (n, digits = 4) => Number.isFinite(n) ? n.toFixed(digits) : "—";
 const clampPercent = (n) => Math.max(0, Math.min(100, n * 100));
 const width = (id, n) => { $(id).style.width = clampPercent(n) + "%"; };
-const state = { model: null, ready: false, busy: false, connecting: false, partition: "holdout", revision: 0 };
-const titles = { scenario: "Scenario lab", evaluation: "Evaluation", audit: "Subgroup audit", model: "Model details" };
+const state = { model: null, ready: false, busy: false, connecting: false, partition: "holdout", revision: 0, research: null, researchError: "Waiting for research data.", study: "nested" };
+const titles = { scenario: "Scenario lab", experiments: "Experiments", diagnostics: "Model diagnostics", evaluation: "Evaluation", audit: "Subgroup audit", model: "Model details" };
 const form = $("scenario-form");
-const example = {
-  education_of_employee: "Master's", has_job_experience: "N", requires_job_training: "Y",
-  no_of_employees: 250, yr_of_estab: 1998, region_of_employment: "Northeast",
-  prevailing_wage: 28.5, unit_of_wage: "Hour", full_time_position: "Y"
+// Synthetic profiles. No record was copied from the dataset or ranked by predicted output.
+const referenceScenario = {
+  education_of_employee: "Bachelor's", has_job_experience: "Y", requires_job_training: "N",
+  no_of_employees: 2000, yr_of_estab: 2000, region_of_employment: "South",
+  prevailing_wage: 65000, unit_of_wage: "Year", full_time_position: "Y"
+};
+const scenarioPresets = {
+  annual_reference: referenceScenario,
+  annual_masters: {...referenceScenario, education_of_employee: "Master's", prevailing_wage: 82000,
+    region_of_employment: "Northeast", no_of_employees: 650},
+  annual_doctorate: {...referenceScenario, education_of_employee: "Doctorate", prevailing_wage: 90000,
+    region_of_employment: "West", no_of_employees: 400, yr_of_estab: 1980},
+  annual_no_experience: {...referenceScenario, has_job_experience: "N", requires_job_training: "Y",
+    prevailing_wage: 48000, no_of_employees: 300, region_of_employment: "Midwest"},
+  hourly_training: {...referenceScenario, education_of_employee: "High School", has_job_experience: "N",
+    requires_job_training: "Y", prevailing_wage: 24, unit_of_wage: "Hour", no_of_employees: 250,
+    yr_of_estab: 1998, region_of_employment: "Northeast"},
+  hourly_part_time: {...referenceScenario, education_of_employee: "High School", prevailing_wage: 20,
+    unit_of_wage: "Hour", full_time_position: "N", no_of_employees: 75, yr_of_estab: 2008},
+  weekly_training: {...referenceScenario, education_of_employee: "Bachelor's", has_job_experience: "N",
+    requires_job_training: "Y", prevailing_wage: 1000, unit_of_wage: "Week",
+    no_of_employees: 180, region_of_employment: "West"},
+  monthly_small: {...referenceScenario, prevailing_wage: 4500, unit_of_wage: "Month",
+    no_of_employees: 35, yr_of_estab: 2010, region_of_employment: "Midwest"}
 };
 const labels = {
   no_of_employees: "Number of employees", yr_of_estab: "Year established", prevailing_wage: "Prevailing wage",
@@ -89,6 +109,10 @@ async function connect() {
   if (state.connecting) return;
   state.connecting = true;
   state.ready = false;
+  state.research = null;
+  state.researchError = "Loading research data…";
+  renderResearch();
+  renderPartition();
   syncRunButton();
   $("refresh-model").disabled = true;
   $("retry-model").disabled = true;
@@ -107,9 +131,23 @@ async function connect() {
     renderPartition();
     state.ready = true;
     serviceStatus("ready");
+    try {
+      const research = await api("/api/research");
+      if (research.model_version !== model.version || research.model_sha256 !== model.model_sha256
+          || research.dataset_sha256 !== model.dataset_sha256) throw new Error("Research identity mismatch.");
+      state.research = research;
+      state.researchError = "";
+    } catch (_error) {
+      state.researchError = "No verified research snapshot for this model.";
+    }
+    renderResearch();
+    renderPartition();
   } catch (error) {
     state.ready = false;
     state.model = null;
+    state.research = null;
+    state.researchError = "Research requires the pinned benchmark model.";
+    renderResearch();
     renderModel();
     renderPartition();
     invalidateResult("Model unavailable", "Refresh model status.");
@@ -143,7 +181,9 @@ function renderModel() {
   setText("model-version", m?.version || "—");
   setText("model-sha", m?.model_sha256 || "—");
   setText("dataset-sha", m?.dataset_sha256 || "—");
-  document.querySelectorAll(".copy-button").forEach((button) => { button.disabled = !m; });
+  document.querySelectorAll(".copy-button").forEach((button) => {
+    button.disabled = !m || (button.dataset.copy.startsWith("research-") && !state.research);
+  });
   $("runtime-versions").replaceChildren();
   const runtimeNames = { python: "Python", scikit_learn: "scikit-learn", numpy: "NumPy", pandas: "pandas", joblib: "joblib" };
   for (const [key, value] of Object.entries(m?.runtime_versions || {})) {
@@ -190,7 +230,7 @@ function ratio(numerator, denominator) {
   return denominator ? numerator / denominator : null;
 }
 
-function renderClassMetrics(matrix) {
+function renderClassMetrics(matrix, evidence = null) {
   const rows = $("class-rows");
   rows.replaceChildren();
   if (!matrix) {
@@ -213,6 +253,10 @@ function renderClassMetrics(matrix) {
       pct(ratio(2 * correct, 2 * correct + missed + extra), 2),
       count(correct + missed)
     ].map((value) => element("td", "", value)));
+    if (label === "Denied") {
+      const ci = evidence?.confidence_intervals?.metrics?.denied_recall;
+      if (ci) row.children[2].append(element("span", "metric-interval", pct(ci.lower, 2) + "–" + pct(ci.upper, 2)));
+    }
     rows.append(row);
   }
   const certified = tn + fp, total = certified + fn + tp;
@@ -222,10 +266,16 @@ function renderClassMetrics(matrix) {
 
 function renderPartition() {
   const partition = state.model?.[state.partition];
+  const evidence = state.research?.diagnostics?.[state.partition];
   const cards = metrics.map(([key, label, percentage]) => {
     const card = element("article", "evaluation-metric");
     const value = partition?.metrics?.[key];
     card.append(element("span", "", label), element("strong", "", percentage ? pct(value, 2) : fixed(value)));
+    const ci = evidence?.confidence_intervals?.metrics?.[key === "pr_auc" ? "average_precision" : key];
+    if (ci) {
+      const format = percentage ? (n) => pct(n, 2) : fixed;
+      card.append(element("span", "metric-interval", format(ci.lower) + "–" + format(ci.upper) + " (95% CI)"));
+    }
     return card;
   });
   $("evaluation-metrics").replaceChildren(...cards);
@@ -241,8 +291,9 @@ function renderPartition() {
       node.style.background = row === column ? "rgba(77,158,137," + (.10 + .28 * proportion) + ")" : "rgba(200,144,84," + (.12 + .29 * proportion) + ")";
     }
   }
-  renderClassMetrics(matrix);
+  renderClassMetrics(matrix, evidence);
   setText("audit-support", partition ? "Minimum class support: " + partition.minimum_class_support_for_audit + " records." : "");
+  $("audit-interval-note").hidden = !evidence;
   $("audit-rows").replaceChildren();
   if (!partition?.subgroup_audit?.length) {
     const row = element("tr");
@@ -262,12 +313,15 @@ function renderPartition() {
         track.append(fill);
         track.setAttribute("aria-hidden", "true");
         container.append(element("span", "", pct(group[key])), track);
+        const interval = evidence?.subgroup_uncertainty?.find((item) => item.continent === group.continent)?.[key];
+        if (interval) container.append(element("span", "metric-interval", pct(interval.lower) + "–" + pct(interval.upper)));
         cell.append(container); row.append(cell);
       }
       row.append(element("td", "numeric", pct(group.macro_f1, 2)));
       $("audit-rows").append(row);
     }
   }
+  renderEvidence(evidence);
 }
 
 function invalidateResult(title = "Inputs changed", description = "Run the scenario again.") {
@@ -279,12 +333,23 @@ function invalidateResult(title = "Inputs changed", description = "Run the scena
   $("form-error").hidden = true;
 }
 
-form.addEventListener("input", () => invalidateResult());
-form.addEventListener("reset", () => invalidateResult("No result", "Run a hypothetical scenario."));
-$("load-example").addEventListener("click", () => {
-  for (const [name, value] of Object.entries(example)) form.elements[name].value = value;
-  invalidateResult("Example loaded", "Run the hourly scenario.");
+function loadScenarioPreset(key) {
+  if (!Object.hasOwn(scenarioPresets, key)) return;
+  for (const [name, value] of Object.entries(scenarioPresets[key])) form.elements[name].value = String(value);
+  $("scenario-preset").value = key;
+  invalidateResult("Example loaded", "Run the scenario to inspect the model output.");
+}
+
+form.addEventListener("input", () => {
+  $("scenario-preset").value = "custom";
+  invalidateResult();
 });
+form.addEventListener("reset", () => {
+  // Native form reset restores the reference values; the picker sits outside the form.
+  $("scenario-preset").value = "annual_reference";
+  invalidateResult("No result", "Run a hypothetical scenario.");
+});
+$("scenario-preset").addEventListener("change", () => loadScenarioPreset($("scenario-preset").value));
 
 function renderResult(result) {
   const denied = result.probabilities.denied;
@@ -354,6 +419,201 @@ document.querySelectorAll(".copy-button").forEach((button) => {
     }
   });
 });
+const recipeNames = {
+  majority: "Always-Certified", logistic: "Logistic regression", logistic_balanced: "Logistic · balanced",
+  logistic_balanced_log: "Balanced logistic · log features", logistic_balanced_rank: "Balanced logistic · wage rank",
+  rf: "Random Forest", rf_balanced: "Random Forest · balanced", rf_balanced_rank: "Balanced RF · wage rank",
+  rf_sigmoid_reference: "Frozen RF recipe", hist_gradient_boosting: "Histogram gradient boosting",
+  xgboost: "XGBoost", catboost_native: "CatBoost · native categorical",
+  catboost: "Tuned CatBoost", frozen_reference: "Frozen RF recipe", logistic_baseline: "Logistic baseline",
+  rf_regularized: "Regularized RF", rf_shallow: "Shallow RF", rf_baseline: "RF baseline",
+  rf_deeper: "Deeper RF", rf_weighted: "Weighted RF", cat_regularized: "Regularized CatBoost",
+  cat_shallow: "Shallow CatBoost", cat_deeper: "Deeper CatBoost", cat_baseline: "CatBoost baseline", cat_weighted: "Weighted CatBoost"
+};
+const displayName = (key) => recipeNames[key] || key.replaceAll("_", " ");
+const researchMetrics = ["average_precision", "macro_f1", "roc_auc", "denied_recall", "brier"];
+const signed = (n, digits = 4) => Number.isFinite(n) ? (n >= 0 ? "+" : "−") + Math.abs(n).toFixed(digits) : "—";
+
+function tableRow(values, reference = false) {
+  const tr = element("tr", reference ? "reference" : "");
+  const heading = element("th", "", values[0]);
+  heading.setAttribute("scope", "row");
+  tr.append(heading, ...values.slice(1).map((v) => element("td", "", String(v))));
+  return tr;
+}
+
+function setDetailHeaders(names) {
+  const row = element("tr");
+  for (const name of names) {
+    const th = element("th", "", name);
+    th.setAttribute("scope", "col"); row.append(th);
+  }
+  $("study-detail-head").replaceChildren(row);
+}
+
+function renderExperiments() {
+  const r = state.research;
+  $("experiments-status").hidden = !!r;
+  $("experiments-content").hidden = !r;
+  setText("experiments-status", state.researchError);
+  if (!r) { setText("experiment-protocol", ""); return; }
+  const nested = state.study === "nested";
+  const study = nested ? r.nested : r.comparison;
+  const data = nested
+    ? Object.entries(study.summary).map(([name, summary]) => ({name, summary}))
+    : study.models.map((m) => ({name: m.recipe.name, summary: m.summary}));
+  setText("experiment-protocol", nested
+    ? study.outer_folds + " outer × " + study.inner_folds + " inner folds · training partition only"
+    : study.seeds.length + " seeds × " + study.folds + " folds · " + count(study.training_rows) + " training records");
+  setText("comparison-title", nested ? "Nested procedure comparison" : "Repeated cross-validation");
+  const rows = data.sort((a,b) => b.summary.average_precision.mean - a.summary.average_precision.mean).map((m) => {
+    const name = nested && m.name === "rf" ? "Tuned Random Forest" : nested && m.name === "logistic" ? "Logistic regression" : displayName(m.name);
+    const row = tableRow([name], ["frozen_reference", "rf_sigmoid_reference"].includes(m.name));
+    for (const key of researchMetrics) {
+      const metric = m.summary[key];
+      const td = element("td", "", fixed(metric.mean));
+      td.append(element("span", "metric-sd", "± " + fixed(metric.std)));
+      row.append(td);
+    }
+    return row;
+  });
+  $("comparison-rows").replaceChildren(...rows);
+  if (nested) {
+    setText("study-details-title", "Fold-level selection");
+    const delta = study.paired_deltas_vs_reference.rf;
+    setText("study-decision", "Tuned RF vs frozen recipe: AP " + signed(delta.average_precision.mean) +
+      ", macro F1 " + signed(delta.macro_f1.mean) + ". Frozen recipe retained; no promotion. Reference uses all outer-fit rows; tuned procedures reserve calibration and selection subsets.");
+    setDetailHeaders(["Procedure", "Outer fold", "Selected recipe", "Calibration", "Threshold", "Outer AP"]);
+    $("study-detail-rows").replaceChildren(...Object.entries(study.families).flatMap(([family, folds]) =>
+      folds.map((f, i) => tableRow([family === "rf" ? "Random Forest" : family === "catboost" ? "CatBoost" : "Logistic regression",
+        i+1, displayName(f.selected_candidate), f.selected_calibration, fixed(f.selected_threshold, 3), fixed(f.outer_metrics.average_precision)]))));
+  } else {
+    setText("study-details-title", "Paired ablations");
+    setText("study-decision", "AP is the threshold-independent selection metric. The nested study evaluates tuning, calibration and threshold selection separately from this exploratory comparison.");
+    setDetailHeaders(["Base recipe", "Variant", "Mean AP change", "Fold SD"]);
+    $("study-detail-rows").replaceChildren(...study.ablation_contrasts.map((a) =>
+      tableRow([displayName(a.base), displayName(a.variant), signed(a.average_precision_delta.mean), fixed(a.average_precision_delta.std)])));
+  }
+}
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+const chartColors = { teal: "#176e65", amber: "#bc8046", reference: "#859693", grid: "#e0e8e3" };
+function svgNode(tag, attributes = {}, content) {
+  const node = document.createElementNS(SVG_NS, tag);
+  Object.entries(attributes).forEach(([key, value]) => node.setAttribute(key, String(value)));
+  if (content !== undefined) node.textContent = content;
+  return node;
+}
+
+function drawChart(id, {label, xLabel, yLabel, lines, points = [], vertical}) {
+  const host = $(id);
+  const W = 440, H = 285, left = 58, top = 15, right = 16, bottom = 49;
+  const plotW = W-left-right, plotH = H-top-bottom;
+  const x = (n) => left + n*plotW, y = (n) => top + (1-n)*plotH;
+  const svg = svgNode("svg", {viewBox: "0 0 "+W+" "+H, role: "img", "aria-label": label});
+  svg.append(svgNode("title", {}, label));
+  for (const tick of [0,.25,.5,.75,1]) {
+    svg.append(svgNode("line",{x1:x(0),x2:x(1),y1:y(tick),y2:y(tick),stroke:chartColors.grid}),
+      svgNode("line",{x1:x(tick),x2:x(tick),y1:y(0),y2:y(1),stroke:chartColors.grid}),
+      svgNode("text",{x:x(tick),y:y(0)+18,"text-anchor":"middle"},tick.toFixed(2)),
+      svgNode("text",{x:left-8,y:y(tick)+4,"text-anchor":"end"},tick.toFixed(2)));
+  }
+  svg.append(svgNode("line",{x1:x(0),x2:x(1),y1:y(0),y2:y(0),stroke:"#9aada6"}),
+    svgNode("line",{x1:x(0),x2:x(0),y1:y(0),y2:y(1),stroke:"#9aada6"}),
+    svgNode("text",{x:left+plotW/2,y:H-5,"text-anchor":"middle"},xLabel),
+    svgNode("text",{x:14,y:top+plotH/2,"text-anchor":"middle",transform:"rotate(-90 14 "+(top+plotH/2)+")"},yLabel));
+  for (const line of lines) {
+    if (!line.data.length) continue;
+    svg.append(svgNode("polyline", {points: line.data.map(p=>x(p.x)+","+y(p.y)).join(" "),
+      fill:"none",stroke:line.color||chartColors.teal,"stroke-width":line.dashed?1.5:2.5,
+      "stroke-dasharray":line.dashed?"6 4":"none","stroke-linejoin":"round","stroke-linecap":"round"}));
+  }
+  if (Number.isFinite(vertical)) svg.append(svgNode("line", {x1:x(vertical),x2:x(vertical),y1:y(0),y2:y(1),stroke:chartColors.reference,"stroke-width":2,"stroke-dasharray":"5 4"}));
+  for (const p of points) {
+    if (p.lower !== undefined) {
+      svg.append(svgNode("line",{x1:x(p.x),x2:x(p.x),y1:y(p.lower),y2:y(p.upper),stroke:chartColors.teal,"stroke-width":1.5}),
+        ...[p.lower,p.upper].map(n=>svgNode("line",{x1:x(p.x)-4,x2:x(p.x)+4,y1:y(n),y2:y(n),stroke:chartColors.teal})));
+    }
+    const dot=svgNode("circle",{cx:x(p.x),cy:y(p.y),r:4.5,fill:chartColors.teal,stroke:"white","stroke-width":1});
+    dot.append(svgNode("title",{},p.title || fixed(p.x,3)+", "+fixed(p.y,3))); svg.append(dot);
+  }
+  host.replaceChildren(svg);
+}
+const diagonal = {data:[{x:0,y:0},{x:1,y:1}],color:chartColors.reference,dashed:true};
+
+function renderEvidence(evidence) {
+  $("evaluation-curves").hidden = !evidence;
+  $("evaluation-ci-note").hidden = !evidence;
+  $("evaluation-research-status").hidden = !!evidence || !state.model;
+  setText("evaluation-research-status", state.researchError);
+  if (!evidence) {
+    for (const id of ["roc-chart","pr-chart","calibration-chart"]) $(id).replaceChildren();
+    return;
+  }
+  const d = evidence.discrimination, c = evidence.calibration;
+  setText("roc-value", "AUC "+fixed(d.roc_auc));
+  setText("pr-value", "AP "+fixed(d.average_precision));
+  setText("pr-prevalence", pct(d.denied_prevalence));
+  setText("ece-value", "ECE "+pct(c.ece,2));
+  setText("brier-baseline", "Brier "+fixed(evidence.metrics.brier)+" · constant training-prevalence baseline "+fixed(evidence.constant_prevalence_brier));
+  drawChart("roc-chart",{label:"Receiver operating characteristic curve",xLabel:"False positive rate",yLabel:"True positive rate",lines:[diagonal,{data:d.roc}]});
+  drawChart("pr-chart",{label:"Denied precision–recall curve",xLabel:"Recall",yLabel:"Precision",lines:[
+    {data:[{x:0,y:d.denied_prevalence},{x:1,y:d.denied_prevalence}],color:chartColors.reference,dashed:true},{data:d.precision_recall}]});
+  const points = c.bins.filter(b=>b.n>0).map(b=>({x:b.mean_score,y:b.observed_denied.estimate,lower:b.observed_denied.lower,upper:b.observed_denied.upper,
+    title:"n="+count(b.n)+"; mean "+pct(b.mean_score)+"; observed "+pct(b.observed_denied.estimate)+"; 95% CI "+pct(b.observed_denied.lower)+"–"+pct(b.observed_denied.upper)}));
+  drawChart("calibration-chart",{label:"Reliability diagram with 95% Wilson intervals",xLabel:"Mean denied score",yLabel:"Observed denied rate",lines:[diagonal,{data:points}],points});
+}
+
+function renderImportance() {
+  const d = state.research?.diagnostics?.permutation_importance;
+  if (!d) { $("importance-rows").replaceChildren(); return; }
+  const key = $("importance-metric").value || "average_precision_drop";
+  const rows = [...d.features].sort((a,b)=>b.deltas[key].mean-a.deltas[key].mean);
+  const upper = Math.max(.0001,...rows.map(r=>r.deltas[key].mean));
+  const lower = Math.min(0,...rows.map(r=>r.deltas[key].mean));
+  const pos = (v)=>(v-lower)/(upper-lower)*100;
+  $("importance-rows").replaceChildren(...rows.map(r=>{
+    const name = r.feature === "wage_amount_within_unit" ? "Wage amount (within unit)" :
+      r.feature === "wage_amount_and_unit" ? "Wage amount + unit" : labels[r.feature] || r.feature;
+    const value = r.deltas[key], row=element("div","importance-row");
+    const track=element("div","importance-track"), fill=element("span","importance-fill"+(value.mean<0?" negative":""));
+    track.style.setProperty("--zero",pos(0)+"%"); track.setAttribute("aria-hidden","true");
+    fill.style.left = Math.min(pos(value.mean),pos(0))+"%";
+    fill.style.width = Math.abs(pos(value.mean)-pos(0))+"%"; track.append(fill);
+    row.append(element("span","",name),track,element("span","importance-value",signed(value.mean)+" ± "+fixed(value.std)));
+    return row;
+  }));
+}
+
+function renderResearch() {
+  const r = state.research;
+  renderExperiments();
+  $("diagnostics-status").hidden=!!r;
+  $("diagnostics-content").hidden=!r;
+  setText("diagnostics-status",state.researchError);
+  $("research-source-block").hidden = !r;
+  for (const name of ["comparison", "nested", "diagnostics"]) {
+    setText("research-" + name + "-sha", r?.sources?.[name]?.sha256 || "—");
+  }
+  document.querySelectorAll("#research-sources .copy-button").forEach(button => { button.disabled = !r; });
+  if (!r) return;
+  const d=r.diagnostics, t=d.threshold_diagnostics;
+  setText("importance-repeats",d.permutation_importance.repeats+" repetitions per feature");
+  renderImportance();
+  setText("locked-threshold","Frozen "+fixed(t.locked_threshold,2));
+  drawChart("threshold-chart",{label:"Validation threshold sensitivity, frozen threshold "+t.locked_threshold,xLabel:"Denied probability threshold",yLabel:"Score",vertical:t.locked_threshold,
+    lines:[{data:t.points.map(p=>({x:p.threshold,y:p.macro_f1}))},{data:t.points.map(p=>({x:p.threshold,y:p.denied_recall})),color:chartColors.amber}]});
+  $("stress-rows").replaceChildren(...d.distribution_stress.scenarios.map(s=>tableRow([
+    s.description,pct(s.weighted_denied_prevalence),count(Math.round(s.effective_sample_size)),fixed(s.metrics.average_precision),fixed(s.metrics.macro_f1),fixed(s.metrics.brier)
+  ],s.scenario==="observed_validation")));
+
+}
+document.querySelectorAll("[data-study]").forEach(button=>button.addEventListener("click",()=>{
+  state.study=button.dataset.study;
+  document.querySelectorAll("[data-study]").forEach(b=>b.setAttribute("aria-pressed",String(b===button)));
+  renderExperiments();
+}));
+$("importance-metric").addEventListener("change",renderImportance);
 renderModel();
 renderPartition();
 connect();

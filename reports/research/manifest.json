@@ -1,0 +1,20 @@
+{
+  "format_version": 1,
+  "reports": {
+    "comparison": {
+      "filename": "comparison_report.json",
+      "sha256": "23be636177cbecc186cbc7b1d8214435470490130bf2c3d9c597952f7a1cd405",
+      "submitted_sha256": "c7d88f774a7fa00677a526645e1f35d0b34b5741c415fd1612a911b97428b281"
+    },
+    "nested": {
+      "filename": "nested_report.json",
+      "sha256": "fb78cce28bfb13d1bb93f2972d0231100d2cb543dae99b49437ae78772851c9b",
+      "submitted_sha256": "f7b4829a8e3e620dc02fb44d79c9913fa546fd4a083560361c7b4845d470fafa"
+    },
+    "diagnostics": {
+      "filename": "diagnostics_report.json",
+      "sha256": "5c7cbb1f39cb397d1f8e748b10db03367e98d6136e071fed7910b050611c56a6",
+      "submitted_sha256": "15aad5ebfa6f70459842a956cd90c323beb8613954dec42296940b6012da3482"
+    }
+  }
+}
