@@ -1,0 +1,7 @@
+reports/research/*.json text eol=lf
+*.ipynb text eol=lf
+*.dot text eol=lf
+*.svg text eol=lf
+Dockerfile text eol=lf
+.dockerignore text eol=lf
+.github/workflows/*.yml text eol=lf

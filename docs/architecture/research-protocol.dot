@@ -1,0 +1,46 @@
+digraph "Research Protocol" {
+  graph [bgcolor="#ffffff", pad=0.18, nodesep=0.36, ranksep=0.39,
+         rankdir=TB, splines=polyline, newrank=true, fontname="DejaVu Sans",
+         fontsize=16, fontcolor="#253945", compound=true]
+  node [shape=box, style="rounded,filled", fillcolor="#f6f8fa", color="#94a6b4",
+        fontname="DejaVu Sans", fontsize=15, fontcolor="#233847",
+        penwidth=1.2, margin="0.18,0.12"]
+  edge [color="#597282", penwidth=1.25, arrowsize=0.75, fontname="DejaVu Sans",
+        fontsize=11, fontcolor="#40596a"]
+train [label="Training partition\n15,288 rows", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  fixed [label="Pinned model +\nevaluation partitions", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  subgraph cluster_repeated {
+    label="Repeated CV"; style=rounded; color="#c7d2da"; penwidth=1.0; labeljust=l; fontsize=15; margin=13
+    recipes [label="12 recipes"]
+    cv [label="3 seeds × 3 folds"]
+    ap [label="Rank by AP"]
+    compare [label="Comparison report", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+    recipes -> cv -> ap -> compare
+  }
+  subgraph cluster_nested {
+    label="Nested CV"; style=rounded; color="#c7d2da"; penwidth=1.0; labeljust=l; fontsize=15; margin=13
+    outer [label="3 outer folds"]
+    roles [shape=plain, label=<<TABLE BORDER="0" CELLBORDER="1" CELLSPACING="3" CELLPADDING="8" COLOR="#94a6b4">
+      <TR><TD COLSPAN="2" BORDER="0"><B>Outer-fit partition</B></TD></TR>
+      <TR><TD BGCOLOR="#dceee8">80%</TD><TD ALIGN="LEFT" BGCOLOR="#f6f8fa">Develop · 3 inner folds (AP)</TD></TR>
+      <TR><TD BGCOLOR="#fff0d5">10%</TD><TD ALIGN="LEFT" BGCOLOR="#f6f8fa">Fit calibrator</TD></TR>
+      <TR><TD BGCOLOR="#e8effa">10%</TD><TD ALIGN="LEFT" BGCOLOR="#f6f8fa">Select (Brier + macro F1)</TD></TR>
+    </TABLE>>]
+    score [label="Lock + score\nouter-score fold"]
+    nest [label="Nested report", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+    outer -> roles -> score -> nest
+  }
+  subgraph cluster_diag {
+    label="Fixed-model diagnostics"; style=rounded; color="#c7d2da"; penwidth=1.0; labeljust=l; fontsize=15; margin=13
+    reproduce [label="Verify stored metrics"]
+    uncertainty [label="Both: curves + intervals\nValidation: sensitivity"]
+    diag [label="Diagnostics report", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+    reproduce -> uncertainty -> diag
+  }
+  train -> recipes [lhead=cluster_repeated]; train -> outer [lhead=cluster_nested]
+  fixed -> reproduce [lhead=cluster_diag]
+  {rank=same; train; fixed}
+  reports [label="Reports + manifest", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  {rank=same; compare; nest; diag}
+  compare -> reports; nest -> reports; diag -> reports
+}

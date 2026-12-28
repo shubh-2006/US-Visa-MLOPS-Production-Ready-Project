@@ -1,0 +1,33 @@
+digraph "Serving Requests" {
+  graph [bgcolor="#ffffff", pad=0.18, nodesep=0.36, ranksep=0.39,
+         rankdir=TB, splines=polyline, newrank=true, fontname="DejaVu Sans",
+         fontsize=16, fontcolor="#253945", compound=true]
+  node [shape=box, style="rounded,filled", fillcolor="#f6f8fa", color="#94a6b4",
+        fontname="DejaVu Sans", fontsize=15, fontcolor="#233847",
+        penwidth=1.2, margin="0.18,0.12"]
+  edge [color="#597282", penwidth=1.25, arrowsize=0.75, fontname="DejaVu Sans",
+        fontsize=11, fontcolor="#40596a"]
+browser [label="EasyVisa Lab", fillcolor="#dceee8", color="#6ba18e"]
+  api [label="FastAPI"]
+  browser -> api [dir=both, label="HTTP"]
+  get [label="GET\nDashboard + read routes"]
+  post [label="POST /api/predict"]
+  api -> get; api -> post
+  validate [label="Input valid?", shape=diamond, style=filled, fillcolor="#fff0d5", color="#c49b58", margin="0.09,0.06"]
+  invalid [label="422 · Invalid input", fillcolor="#fbe9e6", color="#c68e83"]
+  post -> validate
+  {rank=same; validate; invalid}
+  validate -> invalid [label="No", constraint=false]
+  ready [label="Ready + free\ninference slot?", shape=diamond, style=filled, fillcolor="#fff0d5", color="#c49b58", margin="0.09,0.06"]
+  validate -> ready [label="Yes"]
+  busy [label="503 · Unavailable", fillcolor="#fbe9e6", color="#c68e83"]
+  {rank=same; ready; busy}
+  ready -> busy [label="No", constraint=false]
+  model [label="Calibrated model", fillcolor="#dceee8", color="#6ba18e"]
+  predict [label="Predict probabilities\nApply threshold 0.40"]
+  ready -> predict [label="Yes"]; model -> predict
+  {rank=same; predict; model}
+  response [label="200 · Result\nLabel, scores, version, latency", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  error [label="500 · Inference error", fillcolor="#fbe9e6", color="#c68e83"]
+  predict -> response [label="OK"]; predict -> error [label="Error"]
+}

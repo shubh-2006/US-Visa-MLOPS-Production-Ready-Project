@@ -1,0 +1,143 @@
+name: Benchmark checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmark-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux serving and contracts
+            os: ubuntu-latest
+            requirements: requirements-serving.txt
+          - name: Windows full ML tests
+            os: windows-latest
+            requirements: requirements.txt
+    env:
+      AWS_EC2_METADATA_DISABLED: "true"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Create isolated Python environment
+        run: |
+          python -c "import os, pathlib, venv; root = pathlib.Path(os.environ['RUNNER_TEMP']) / 'easyvisa-venv'; venv.create(root, with_pip=True); scripts = root / ('Scripts' if os.name == 'nt' else 'bin'); open(os.environ['GITHUB_PATH'], 'a', encoding='utf-8').write(str(scripts) + '\n')"
+
+      - name: Install verified dependency versions
+        run: |
+          python -c "import sys; assert sys.prefix != sys.base_prefix; print(sys.executable)"
+          python -m pip install --only-binary=:all: -r ${{ matrix.requirements }}
+          python -m pip check
+
+      - name: Require boosting libraries in full ML tests
+        if: runner.os == 'Windows'
+        run: python -c "import catboost, xgboost, pymongo"
+
+      - name: Python tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Frontend tests
+        run: |
+          node tests/frontend_metrics.test.cjs
+          node tests/frontend_research.test.cjs
+          node tests/frontend_scenarios.test.cjs
+
+  container:
+    name: Serving image smoke test
+    runs-on: ubuntu-latest
+    needs: tests
+    timeout-minutes: 20
+    env:
+      AWS_EC2_METADATA_DISABLED: "true"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Create isolated Python environment
+        run: |
+          python -c "import os, pathlib, venv; root = pathlib.Path(os.environ['RUNNER_TEMP']) / 'easyvisa-venv'; venv.create(root, with_pip=True); scripts = root / ('Scripts' if os.name == 'nt' else 'bin'); open(os.environ['GITHUB_PATH'], 'a', encoding='utf-8').write(str(scripts) + '\n')"
+
+      - name: Install fixture dependencies
+        run: |
+          python -c "import sys; assert sys.prefix != sys.base_prefix; print(sys.executable)"
+          python -m pip install --only-binary=:all: -r requirements-serving.txt
+          python -m pip check
+
+      - name: Build serving image
+        run: docker build --tag easyvisa-lab:ci .
+
+      - name: Check image contents and non-root user
+        run: |
+          docker run --rm --entrypoint python easyvisa-lab:ci -c "import os, importlib.util; from pathlib import Path; assert os.geteuid() != 0; assert all(importlib.util.find_spec(p) is None for p in ('catboost', 'xgboost', 'pymongo')); assert not Path('/app/notebook').exists(); assert not any(Path('/app/artifact/model_cache').iterdir())"
+
+      - name: Run API smoke test with synthetic fixture
+        shell: bash
+        run: |
+          fixture_dir="$(mktemp -d)"
+          export FIXTURE_DIR="$fixture_dir"
+          trap 'docker rm -f easyvisa-ci >/dev/null 2>&1 || true; rm -rf "$fixture_dir"' EXIT
+          version="$(python - <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "tests")
+          from test_api import build_cached_candidate
+          settings = build_cached_candidate(Path(os.environ["FIXTURE_DIR"]))
+          print(settings.model_version)
+          PY
+          )"
+          chmod -R a+rX "$fixture_dir/cache"
+          docker run --detach --name easyvisa-ci \
+            --publish 127.0.0.1:8080:8080 \
+            --read-only --tmpfs /tmp:rw,nosuid,nodev,size=64m \
+            --cap-drop=ALL --security-opt=no-new-privileges:true \
+            --mount "type=bind,source=$fixture_dir/cache,target=/app/artifact/model_cache,readonly" \
+            --env "USVISA_MODEL_VERSION=$version" easyvisa-lab:ci
+          for attempt in {1..45}; do
+            if curl --fail --silent http://127.0.0.1:8080/ready > /dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          docker logs easyvisa-ci
+          curl --fail --silent http://127.0.0.1:8080/ready > /dev/null
+          curl --fail --silent http://127.0.0.1:8080/ > /dev/null
+          curl --fail --silent http://127.0.0.1:8080/assets/app.js > /dev/null
+          echo "Synthetic test fixture only; scores are not historical benchmark estimates."
+          python -m scripts.check_api --base-url http://127.0.0.1:8080
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8080/api/research)" = 404

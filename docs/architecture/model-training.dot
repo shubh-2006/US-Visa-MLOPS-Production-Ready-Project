@@ -1,0 +1,33 @@
+digraph "Model Training" {
+  graph [bgcolor="#ffffff", pad=0.18, nodesep=0.36, ranksep=0.39,
+         rankdir=TB, splines=polyline, newrank=true, fontname="DejaVu Sans",
+         fontsize=16, fontcolor="#253945", compound=true]
+  node [shape=box, style="rounded,filled", fillcolor="#f6f8fa", color="#94a6b4",
+        fontname="DejaVu Sans", fontsize=15, fontcolor="#233847",
+        penwidth=1.2, margin="0.18,0.12"]
+  edge [color="#597282", penwidth=1.25, arrowsize=0.75, fontname="DejaVu Sans",
+        fontsize=11, fontcolor="#40596a"]
+train [label="Train · 15,288 rows", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  config [label="Frozen model config", fillcolor="#e8effa", color="#92a8c8", shape=note, style=filled]
+  folds [shape=plain, label=<<TABLE BORDER="0" CELLBORDER="1" CELLSPACING="3" CELLPADDING="8" COLOR="#94a6b4">
+    <TR><TD COLSPAN="4" BORDER="0"><B>3 stratified folds</B></TD></TR>
+    <TR><TD BGCOLOR="#f6f8fa"><B>1</B></TD><TD BGCOLOR="#fff0d5" WIDTH="83">Calibrate</TD><TD BGCOLOR="#dceee8" WIDTH="83">Fit</TD><TD BGCOLOR="#dceee8" WIDTH="83">Fit</TD></TR><TR><TD BGCOLOR="#f6f8fa"><B>2</B></TD><TD BGCOLOR="#dceee8" WIDTH="83">Fit</TD><TD BGCOLOR="#fff0d5" WIDTH="83">Calibrate</TD><TD BGCOLOR="#dceee8" WIDTH="83">Fit</TD></TR><TR><TD BGCOLOR="#f6f8fa"><B>3</B></TD><TD BGCOLOR="#dceee8" WIDTH="83">Fit</TD><TD BGCOLOR="#dceee8" WIDTH="83">Fit</TD><TD BGCOLOR="#fff0d5" WIDTH="83">Calibrate</TD></TR></TABLE>>]
+  train -> folds; config -> folds
+  subgraph cluster_each {
+    label="Per fold"; style=rounded; color="#c7d2da"; penwidth=1.0; labeljust=l; fontsize=15; margin=13
+    fit [label="Fit preprocessing + RF"]
+    held [label="Calibration rows", fillcolor="#dceee8", color="#6ba18e"]
+    raw [label="Held-out scores + labels"]
+    cal [label="Fit sigmoid calibrator"]
+    fit -> raw; held -> raw
+    {rank=same; fit; held}
+    raw -> cal
+  }
+  folds -> fit [label="2 folds"]; folds -> held [label="1 fold"]
+  ensemble [label="3 calibrated pipelines\nAverage probabilities"]
+  cal -> ensemble
+  bundle [label="Candidate model\nThreshold 0.40", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  meta [label="Model metadata", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  ensemble -> bundle; ensemble -> meta
+  {rank=same; bundle; meta}
+}

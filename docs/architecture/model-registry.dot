@@ -1,0 +1,35 @@
+digraph "Model Registry" {
+  graph [bgcolor="#ffffff", pad=0.18, nodesep=0.36, ranksep=0.39,
+         rankdir=TB, splines=polyline, newrank=true, fontname="DejaVu Sans",
+         fontsize=16, fontcolor="#253945", compound=true]
+  node [shape=box, style="rounded,filled", fillcolor="#f6f8fa", color="#94a6b4",
+        fontname="DejaVu Sans", fontsize=15, fontcolor="#233847",
+        penwidth=1.2, margin="0.18,0.12"]
+  edge [color="#597282", penwidth=1.25, arrowsize=0.75, fontname="DejaVu Sans",
+        fontsize=11, fontcolor="#40596a"]
+candidate [label="Completed run", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  check [label="Verify required artifacts\nand evaluation"]
+  valid [label="Valid?", shape=diamond, style=filled, fillcolor="#fff0d5", color="#c49b58", margin="0.09,0.06"]
+  reject [label="Reject run", fillcolor="#fbe9e6", color="#c68e83"]
+  candidate -> check -> valid
+  {rank=same; valid; reject}
+  valid -> reject [label="No", constraint=false]
+  manifest [label="Create version manifest\nContent-addressed SHA-256"]
+  valid -> manifest [label="Yes"]
+  storage [label="Local / S3 registry", shape=cylinder, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  manifest -> storage [label="register"]
+  verify [label="Verify manifest + payloads"]
+  storage -> verify
+  cache [label="Verified model cache", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  verify -> cache [label="fetch by version"]
+  subgraph cluster_pointer {
+    label="Separate pointer operation"; style=rounded; color="#c7d2da"; penwidth=1.0; labeljust=l; fontsize=15; margin=13
+    action [label="Promote / rollback"]
+    gate [label="Conditional\nwrite OK?", shape=diamond, style=filled, fillcolor="#fff0d5", color="#c49b58", margin="0.09,0.06"]
+    pointer [label="Active pointer", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+    conflict [label="Conflict · no write", fillcolor="#fbe9e6", color="#c68e83"]
+    action -> gate
+    gate -> pointer [label="Yes"]; gate -> conflict [label="No"]
+  }
+  verify -> action [style=dashed, lhead=cluster_pointer]
+}

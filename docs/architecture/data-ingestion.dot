@@ -1,0 +1,29 @@
+digraph "Data Ingestion" {
+  graph [bgcolor="#ffffff", pad=0.18, nodesep=0.36, ranksep=0.39,
+         rankdir=TB, splines=polyline, newrank=true, fontname="DejaVu Sans",
+         fontsize=16, fontcolor="#253945", compound=true]
+  node [shape=box, style="rounded,filled", fillcolor="#f6f8fa", color="#94a6b4",
+        fontname="DejaVu Sans", fontsize=15, fontcolor="#233847",
+        penwidth=1.2, margin="0.18,0.12"]
+  edge [color="#597282", penwidth=1.25, arrowsize=0.75, fontname="DejaVu Sans",
+        fontsize=11, fontcolor="#40596a"]
+csv [label="EasyVisa.csv", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  mongo [label="MongoDB", shape=cylinder, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  {rank=same; csv; mongo}
+  load [label="Read selected source"]
+  schema [label="Schema", fillcolor="#e8effa", color="#92a8c8", shape=note, style=filled]
+  manifest [label="Split manifest", fillcolor="#e8effa", color="#92a8c8", shape=note, style=filled]
+  check [label="Check schema, hash + case IDs"]
+  csv -> load; mongo -> load
+  load -> check; schema -> check; manifest -> check
+  gate [label="Matches?", shape=diamond, style=filled, fillcolor="#fff0d5", color="#c49b58", margin="0.09,0.06"]
+  stop [label="Reject source", fillcolor="#fbe9e6", color="#c68e83"]
+  restore [label="Restore frozen splits"]
+  check -> gate; gate -> stop [label="No"]; gate -> restore [label="Yes"]
+  raw [label="Snapshot + metadata", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  train [label="Train\n15,288 · 60%", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  val [label="Validation\n5,096 · 20%", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  test [label="Holdout\n5,096 · 20%", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  restore -> raw; restore -> train; restore -> val; restore -> test
+  {rank=same; raw; train; val; test}
+}

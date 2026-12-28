@@ -1,0 +1,43 @@
+digraph "System Overview" {
+  graph [bgcolor="#ffffff", pad=0.18, nodesep=0.36, ranksep=0.39,
+         rankdir=TB, splines=polyline, newrank=true, fontname="DejaVu Sans",
+         fontsize=16, fontcolor="#253945", compound=true]
+  node [shape=box, style="rounded,filled", fillcolor="#f6f8fa", color="#94a6b4",
+        fontname="DejaVu Sans", fontsize=15, fontcolor="#233847",
+        penwidth=1.2, margin="0.18,0.12"]
+  edge [color="#597282", penwidth=1.25, arrowsize=0.75, fontname="DejaVu Sans",
+        fontsize=11, fontcolor="#40596a"]
+  csv [label="EasyVisa CSV", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  mongo [label="MongoDB", shape=cylinder, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  {rank=same; csv; mongo}
+  ingest [label="Ingestion + validation\nFeature contract"]
+  csv -> ingest; mongo -> ingest
+  train [label="Train · 60%\n15,288", fillcolor="#dceee8", color="#6ba18e"]
+  score [label="Validation / holdout\n20% each · 5,096 each", fillcolor="#dceee8", color="#6ba18e"]
+  ingest -> train; ingest -> score
+  {rank=same; train; score}
+  cv [label="Repeated + nested CV"]
+  fit [label="Fit calibrated RF"]
+  evaluation [label="Fixed-model evaluation"]
+  train -> cv; train -> fit; score -> evaluation
+  {rank=same; cv; fit; evaluation}
+  cv -> fit [style=invis]
+  fit -> evaluation [label="candidate", constraint=false]
+  registry [label="Local / AWS S3\nModel registry", shape=cylinder, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  evaluation -> registry [label="register run"]
+  cache [label="Verified model cache", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  diagnostics [label="Diagnostics\nValidation / holdout"]
+  registry -> cache [label="fetch version"]
+  cache -> diagnostics [constraint=false]
+  {rank=same; diagnostics; cache}
+  reports [label="Research reports", shape=note, style=filled, fillcolor="#dceee8", color="#6ba18e"]
+  cv -> reports; diagnostics -> reports
+  subgraph cluster_serving {
+    label=""; style="rounded,filled"; fillcolor="#f3f6f9"; color="#c7d2da"; margin=13
+    api [label="FastAPI\nPinned model", fillcolor="#e8effa", color="#92a8c8"]
+    browser [label="EasyVisa Lab", fillcolor="#dceee8", color="#6ba18e"]
+    {rank=same; api; browser}
+    api -> browser [dir=both, label="HTTP"]
+  }
+  cache -> api; reports -> api
+}

@@ -1,96 +1,98 @@
-import sys
-from typing import Tuple
+"""Fit the frozen notebook candidate locally; no test or cloud access."""
 
+import hashlib
+import platform
+from pathlib import Path
+
+import joblib
 import numpy as np
 import pandas as pd
-from pandas import DataFrame
-from sklearn.pipeline import Pipeline
-from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
-from neuro_mf  import ModelFactory
+import sklearn
+import yaml
+from sklearn.calibration import CalibratedClassifierCV
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import StratifiedKFold
 
-from us_visa.exception import USvisaException
-from us_visa.logger import logging
-from us_visa.utils.main_utils import load_numpy_array_data, read_yaml_file, load_object, save_object
-from us_visa.entity.config_entity import ModelTrainerConfig
-from us_visa.entity.artifact_entity import DataTransformationArtifact, ModelTrainerArtifact, ClassificationMetricArtifact
-from us_visa.entity.estimator import USvisaModel
+from us_visa.components.data_transformation import FEATURES, TARGET_MAP, load_xy, make_pipeline
+from us_visa.entity.artifact_entity import ModelTrainerArtifact
+from us_visa.utils.dataset_contract import write_json
+
+FROZEN_CONFIG = {
+    "experiment_id": "easyvisa-rf-sigmoid-v1",
+    "seed": 42,
+    "calibration": {"method": "sigmoid", "folds": 3},
+    "threshold": 0.4,
+    "model": {"n_estimators": 100, "max_depth": 14, "min_samples_leaf": 5,
+              "class_weight": "balanced_subsample", "n_jobs": 2},
+}
+
+
+def file_sha256(path):
+    with Path(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def load_experiment_config(path):
+    config = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    if config != FROZEN_CONFIG:
+        raise ValueError("Config differs from the frozen experiment. Define a new benchmark before tuning.")
+    return config
+
+
+def make_candidate(config):
+    base = make_pipeline(RandomForestClassifier(random_state=config["seed"], **config["model"]))
+    return CalibratedClassifierCV(
+        estimator=base,
+        method=config["calibration"]["method"],
+        cv=StratifiedKFold(n_splits=config["calibration"]["folds"],
+                           shuffle=True, random_state=config["seed"]),
+        n_jobs=1,
+        ensemble=True,
+    )
+
+
+def denied_probability(model, features):
+    index = np.flatnonzero(model.classes_ == TARGET_MAP["Denied"])
+    if len(index) != 1:
+        raise ValueError("Expected a binary Certified/Denied model.")
+    probabilities = model.predict_proba(features)[:, index[0]]
+    if not np.isfinite(probabilities).all() or not np.logical_and(probabilities >= 0, probabilities <= 1).all():
+        raise ValueError("Invalid model probabilities.")
+    return probabilities
+
 
 class ModelTrainer:
-    def __init__(self, data_transformation_artifact: DataTransformationArtifact,
-                 model_trainer_config: ModelTrainerConfig):
-        """
-        :param data_ingestion_artifact: Output reference of data ingestion artifact stage
-        :param data_transformation_config: Configuration for data transformation
-        """
-        self.data_transformation_artifact = data_transformation_artifact
-        self.model_trainer_config = model_trainer_config
+    def __init__(self, data_transformation_artifact, model_trainer_config):
+        self.data = data_transformation_artifact
+        self.config = model_trainer_config
 
-    def get_model_object_and_report(self, train: np.array, test: np.array) -> Tuple[object, object]:
-        """
-        Method Name :   get_model_object_and_report
-        Description :   This function uses neuro_mf to get the best model object and report of the best model
-        
-        Output      :   Returns metric artifact object and best model object
-        On Failure  :   Write an exception log and then raise an exception
-        """
-        try:
-            logging.info("Using neuro_mf to get best model object and report")
-            model_factory = ModelFactory(model_config_path=self.model_trainer_config.model_config_file_path)
-            
-            x_train, y_train, x_test, y_test = train[:, :-1], train[:, -1], test[:, :-1], test[:, -1]
+    def initiate_model_trainer(self):
+        config = load_experiment_config(self.config.model_config_file_path)
+        X_train, y_train, _ = load_xy(self.data.train_file_path)
+        model = make_candidate(config)
+        model.fit(X_train, y_train)
 
-            best_model_detail = model_factory.get_best_model(
-                X=x_train,y=y_train,base_accuracy=self.model_trainer_config.expected_accuracy
-            )
-            model_obj = best_model_detail.best_model
-
-            y_pred = model_obj.predict(x_test)
-            
-            accuracy = accuracy_score(y_test, y_pred) 
-            f1 = f1_score(y_test, y_pred)  
-            precision = precision_score(y_test, y_pred)  
-            recall = recall_score(y_test, y_pred)
-            metric_artifact = ClassificationMetricArtifact(f1_score=f1, precision_score=precision, recall_score=recall)
-            
-            return best_model_detail, metric_artifact
-        
-        except Exception as e:
-            raise USvisaException(e, sys) from e
-        
-
-    def initiate_model_trainer(self, ) -> ModelTrainerArtifact:
-        logging.info("Entered initiate_model_trainer method of ModelTrainer class")
-        """
-        Method Name :   initiate_model_trainer
-        Description :   This function initiates a model trainer steps
-        
-        Output      :   Returns model trainer artifact
-        On Failure  :   Write an exception log and then raise an exception
-        """
-        try:
-            train_arr = load_numpy_array_data(file_path=self.data_transformation_artifact.transformed_train_file_path)
-            test_arr = load_numpy_array_data(file_path=self.data_transformation_artifact.transformed_test_file_path)
-            
-            best_model_detail ,metric_artifact = self.get_model_object_and_report(train=train_arr, test=test_arr)
-            
-            preprocessing_obj = load_object(file_path=self.data_transformation_artifact.transformed_object_file_path)
-
-
-            if best_model_detail.best_score < self.model_trainer_config.expected_accuracy:
-                logging.info("No best model found with score more than base score")
-                raise Exception("No best model found with score more than base score")
-
-            usvisa_model = USvisaModel(preprocessing_object=preprocessing_obj,
-                                       trained_model_object=best_model_detail.best_model)
-            logging.info("Created usvisa model object with preprocessor and model")
-            logging.info("Created best model file path.")
-            save_object(self.model_trainer_config.trained_model_file_path, usvisa_model)
-
-            model_trainer_artifact = ModelTrainerArtifact(
-                trained_model_file_path=self.model_trainer_config.trained_model_file_path,
-                metric_artifact=metric_artifact,
-            )
-            logging.info(f"Model trainer artifact: {model_trainer_artifact}")
-            return model_trainer_artifact
-        except Exception as e:
-            raise USvisaException(e, sys) from e
+        directory = Path(self.config.model_trainer_dir)
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / "candidate.joblib"
+        # A new format deliberately separate from legacy S3 model.pkl.
+        joblib.dump({"format_version": 1, "model": model,
+                     "threshold": config["threshold"],
+                     "features": FEATURES, "target_map": TARGET_MAP,
+                     "dataset_sha256": self.data.dataset_sha256}, path, compress=3)
+        digest = file_sha256(path)
+        metadata_path = directory / "model_metadata.json"
+        write_json(metadata_path, {
+            "experiment": config,
+            "dataset_sha256": self.data.dataset_sha256,
+            "split_manifest_contract": "frozen case ID membership",
+            "model_sha256": digest,
+            "trained_rows": len(X_train),
+            "features": FEATURES,
+            "target_map": TARGET_MAP,
+            "versions": {"python": platform.python_version(), "scikit_learn": sklearn.__version__,
+                         "numpy": np.__version__, "pandas": pd.__version__, "joblib": joblib.__version__},
+            "intended_use": "retrospective educational benchmark only",
+            "promotion_status": "not_promoted",
+        })
+        return ModelTrainerArtifact(str(path), str(metadata_path), digest)
