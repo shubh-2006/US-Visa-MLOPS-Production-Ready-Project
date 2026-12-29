@@ -15,7 +15,7 @@ from us_visa.utils.dataset_contract import read_json, write_json
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--csv", default="notebook/EasyVisa.csv")
-    parser.add_argument("--comparison-report", help="Optional Phase 6A report for provenance verification.")
+    parser.add_argument("--comparison-report", help="Optional repeated-CV report for provenance verification.")
     parser.add_argument("--profile", choices=("full", "rf"), default="full")
     parser.add_argument("--quick", action="store_true", help="One diagnostic configuration per family, two outer/inner folds; not the final study.")
     parser.add_argument("--jobs", type=int, default=2)
@@ -29,7 +29,7 @@ def main():
         if (prior.get("dataset_sha256") != fingerprint or prior.get("partition") != "train"
                 or prior.get("experiment_id") != "easyvisa-repeated-cv-v1"
                 or prior.get("profile") != "full" or prior.get("quick") is not False):
-            parser.error("Expected the completed Phase 6A training-only comparison report for this snapshot.")
+            parser.error("Expected the completed training-only repeated-CV report for this snapshot.")
         prior_hash = hashlib.sha256(Path(args.comparison_report).read_bytes()).hexdigest()
     full = args.profile == "full"
     versions = runtime_versions(False)

@@ -16,7 +16,6 @@ class DataIngestionArtifact:
 class DataValidationArtifact:
     validation_status: bool
     message: str
-    drift_report_file_path: str | None = None
     quality_report_file_path: str | None = None
 
 
@@ -40,9 +39,3 @@ class ModelTrainerArtifact:
 class ModelEvaluationArtifact:
     report_file_path: str
     holdout_evaluated: bool
-
-
-@dataclass
-class ModelPusherArtifact:
-    bucket_name: str
-    s3_model_path: str

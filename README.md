@@ -34,6 +34,8 @@ Training and research run offline. The API loads a verified, explicitly pinned m
 
 ## Dataset and research
 
+[Exploratory data analysis notebook](notebook/1_EDA_US_visa.ipynb) · [Model development notebook](notebook/2_Feature_Engineering_and_Model_Training.ipynb)
+
 The [EasyVisa dataset (moro23, Kaggle)](https://www.kaggle.com/datasets/moro23/easyvisa-dataset) contains 25,480 historical records labeled Certified or Denied. CSV and MongoDB ingestion share the same dataset fingerprint and frozen case-level split.
 
 | Partition | Records | Share |
@@ -99,5 +101,7 @@ node tests/frontend_scenarios.test.cjs
 ```
 
 [GitHub Actions](.github/workflows/ci.yml) runs Windows research tests, Linux serving tests and a Docker smoke test with a synthetic model fixture.
+
+The initial project followed an instructor-guided US Visa MLOps course. EasyVisa Lab extends that work with the benchmark, registry and dashboard described here.
 
 [License](LICENSE)

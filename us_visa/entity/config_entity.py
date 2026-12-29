@@ -1,7 +1,25 @@
 import os
-from us_visa.constants import *
 from dataclasses import dataclass, field
 from datetime import datetime
+
+from us_visa.constants import (
+    ARTIFACT_DIR,
+    DATA_INGESTION_COLLECTION_NAME,
+    DATA_INGESTION_DIR_NAME,
+    DATA_INGESTION_FEATURE_STORE_DIR,
+    DATA_INGESTION_INGESTED_DIR,
+    DATA_TRANSFORMATION_DIR_NAME,
+    DATA_VALIDATION_DIR_NAME,
+    FILE_NAME,
+    MODEL_BUCKET_NAME,
+    MODEL_FILE_NAME,
+    MODEL_TRAINER_DIR_NAME,
+    MODEL_TRAINER_MODEL_CONFIG_FILE_PATH,
+    PIPELINE_NAME,
+    SCHEMA_FILE_PATH,
+    TEST_FILE_NAME,
+    TRAIN_FILE_NAME,
+)
 
 TIMESTAMP: str = datetime.now().strftime("%m_%d_%Y_%H_%M_%S")
 
@@ -14,7 +32,6 @@ class TrainingPipelineConfig:
 
 
 training_pipeline_config: TrainingPipelineConfig = TrainingPipelineConfig()
-
 
 
 @dataclass
@@ -72,20 +89,7 @@ class ModelEvaluationConfig:
 
 @dataclass
 class ModelPusherConfig:
+    """Legacy config; automatic promotion is intentionally disabled."""
+
     bucket_name: str = MODEL_BUCKET_NAME
     s3_model_key_path: str = MODEL_FILE_NAME
-
-
-@dataclass
-class USvisaPredictorConfig:
-    model_file_path: str = MODEL_FILE_NAME
-    model_bucket_name: str = MODEL_BUCKET_NAME
-
-
-
-
-
-    
-
-
- 

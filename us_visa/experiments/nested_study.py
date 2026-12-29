@@ -26,7 +26,7 @@ class Candidate:
     params: dict
 
 
-# Small, explicit regularization search. Each family includes its Phase 6A
+# Small, explicit regularization search. Each family includes its repeated-CV
 # baseline. No grid is chosen by inspecting the outer scoring folds.
 RF_CANDIDATES = (
     Candidate("rf_baseline", {"n_estimators": 100, "max_depth": 14, "min_samples_leaf": 5, "class_weight": None}),

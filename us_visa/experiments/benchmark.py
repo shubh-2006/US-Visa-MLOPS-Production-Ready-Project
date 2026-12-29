@@ -111,7 +111,7 @@ class FeatureRepresentation(BaseEstimator, TransformerMixin):
 def build_estimator(recipe, seed, jobs):
     """Build an independent estimator for each outer training fold."""
     if recipe.family == "reference":
-        # Keep the exact production recipe, including its original internal seed.
+        # Keep the exact frozen recipe, including its original internal seed.
         return make_candidate(FROZEN_CONFIG)
     if recipe.family == "dummy":
         classifier = DummyClassifier(strategy="most_frequent")

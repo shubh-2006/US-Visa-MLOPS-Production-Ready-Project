@@ -18,7 +18,7 @@ from us_visa.utils.dataset_contract import write_json
 
 class TrainPipeline:
     def run_pipeline(self):
-        # The old GET /train endpoint calls this method. Do not train on request.
+        # Legacy entry point: training is available only through the local CLI.
         raise RuntimeError("Web-triggered training is disabled. Use python -m scripts.train_candidate.")
 
     def run_local_experiment(self, source="csv", csv_path="notebook/EasyVisa.csv",
