@@ -1,32 +1,14 @@
 # EasyVisa Lab
 
-An end-to-end machine learning study of historical visa case outcomes, from dataset validation and model comparison to calibrated classification, artifact registration and an interactive FastAPI dashboard.
+[![Benchmark checks](https://github.com/shubh-2006/US-Visa-MLOPS-Production-Ready-Project/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/shubh-2006/US-Visa-MLOPS-Production-Ready-Project/actions/workflows/ci.yml)
 
-The project is a retrospective benchmark, not an immigration eligibility or decision system.
+A machine learning benchmark for historical visa case outcomes, with reproducible data ingestion, model evaluation, versioned artifacts and a FastAPI dashboard for scenario testing and model analysis.
 
-## Architecture
-
-![EasyVisa Lab architecture](docs/architecture/system-overview.svg)
-
-[Component diagrams and implementation](docs/architecture/README.md) · [Docker and CI](docs/deployment.md)
-
-## Dataset and methodology
-
-The [EasyVisa dataset (moro23, Kaggle)](https://www.kaggle.com/datasets/moro23/easyvisa-dataset) contains 25,480 historical records with two labels: Certified and Denied. The split manifest preserves the original case IDs and dataset fingerprint across CSV and MongoDB ingestion.
-
-| Partition | Records | Share |
-| --- | ---: | ---: |
-| Training | 15,288 | 60% |
-| Validation | 5,096 | 20% |
-| Holdout | 5,096 | 20% |
-
-The registered model uses a class-weighted Random Forest (100 trees, maximum depth 14, minimum leaf size 5) with three-fold sigmoid calibration and a fixed denied-score threshold of 0.40. Preprocessing is fitted within each training fold; neither validation nor holdout is resampled. Case ID and continent are excluded from model inputs, with continent retained for aggregate auditing.
-
-The ML study compares 12 recipes across three seeds and three stratified folds (108 fit tasks), then uses nested cross-validation to evaluate hyperparameter, calibration and threshold selection. Both studies are restricted to the training partition.
+The application is tested locally, including in Docker; no public service is currently deployed. It is a retrospective benchmark, not an immigration eligibility or decision system.
 
 ## Results
 
-Registered model performance on the original validation and holdout partitions:
+The registered model is a class-weighted Random Forest with three-fold sigmoid calibration and a fixed Denied threshold of 0.40.
 
 | Metric | Validation | Holdout |
 | --- | ---: | ---: |
@@ -38,15 +20,45 @@ Registered model performance on the original validation and holdout partitions:
 | Denied recall | 57.51% | 56.56% |
 | Brier score ↓ | 0.1779 | 0.1793 |
 
-The always-Certified baseline achieves 66.80% accuracy and 40.05% macro F1 on the holdout. The model's holdout macro F1 has a conditional 95% row-bootstrap interval of 67.62–70.19%.
+For comparison, always predicting Certified gives 66.80% accuracy and 40.05% macro F1 on the holdout. The holdout macro F1 has a 95% row-bootstrap interval of 67.62–70.19%, conditional on the fitted model.
 
-**Model comparison.** Native CatBoost led the repeated CV study by average precision (0.6198), followed by unweighted Random Forest (0.6171). In the nested study, tuned Random Forest scored 0.6111 AP against 0.6096 for the frozen reference. These small differences did not justify replacing the registered model.
+The holdout was used in the original notebook study, so it is not independent external or temporal validation. Subgroup differences alone do not establish fairness.
 
-The holdout was evaluated during the original notebook study; it is not an independent external or temporal test. Bootstrap intervals are conditional on the fitted model, and subgroup differences do not establish fairness.
+## Architecture
+
+![EasyVisa Lab architecture](docs/architecture/system-overview.svg)
+
+Training and research run offline. The API loads a verified, explicitly pinned model from the cache or S3; it does not train models or access MongoDB during inference.
+
+[Component diagrams and implementation](docs/architecture/README.md) · [Docker and CI](docs/deployment.md)
+
+## Dataset and research
+
+The [EasyVisa dataset (moro23, Kaggle)](https://www.kaggle.com/datasets/moro23/easyvisa-dataset) contains 25,480 historical records labeled Certified or Denied. CSV and MongoDB ingestion share the same dataset fingerprint and frozen case-level split.
+
+| Partition | Records | Share |
+| --- | ---: | ---: |
+| Training | 15,288 | 60% |
+| Validation | 5,096 | 20% |
+| Holdout | 5,096 | 20% |
+
+Preprocessing is fitted within each training fold. Validation and holdout are not resampled. Case ID and continent are excluded from model inputs; continent is retained for aggregate auditing.
+
+The repeated CV study compares 12 recipes across three seeds and three stratified folds (108 fit tasks). Nested CV evaluates model, calibration and threshold selection. Both studies use only the training partition.
+
+CatBoost led repeated CV by average precision (0.6198), followed by unweighted Random Forest (0.6171). In nested CV, tuned Random Forest scored 0.6111 AP against 0.6096 for the frozen reference. These small differences did not justify replacing the registered model.
+
+| Research report | Reproduction command |
+| --- | --- |
+| [Repeated CV](reports/research/comparison_report.json) | `python -m scripts.compare_models` |
+| [Nested CV](reports/research/nested_report.json) | `python -m scripts.tune_models --comparison-report "<comparison-output-path>"` |
+| [Fixed-model diagnostics](reports/research/diagnostics_report.json) | `python -m scripts.analyze_frozen_model --version "<trusted-version>"` |
+
+Diagnostics require the verified model in the local cache. The reports cover calibration, precision–recall and ROC curves, permutation importance, subgroup uncertainty and distribution sensitivity. These commands do not promote a model.
 
 ## Run locally
 
-Python 3.12 is required. Install the research dependencies in a virtual environment:
+Use Python 3.12 and install the research dependencies in a virtual environment:
 
 ```powershell
 uv venv --python 3.12
@@ -54,16 +66,16 @@ uv venv --python 3.12
 uv pip install -r requirements.txt
 ```
 
-Place the original dataset at `notebook/EasyVisa.csv`. It must match the frozen split manifest.
+Download the original dataset and place it at `notebook/EasyVisa.csv`. It must match the frozen split manifest.
 
 ```powershell
 python -m scripts.check_data_pipeline --source csv
 python -m scripts.train_candidate --source csv --evaluate-holdout
 ```
 
-For MongoDB ingestion, set `MONGODB_URL` locally and use `--source mongo`. Do not commit credentials or database exports.
+For MongoDB ingestion, set `MONGODB_URL` locally and use `--source mongo`. Do not commit database credentials or exports.
 
-Register and fetch the completed run locally. Use the output directory and full version printed by the preceding commands:
+Register and fetch the completed run locally. Replace the placeholders with the run directory and full version printed by the commands.
 
 ```powershell
 python -m scripts.model_registry register --run "artifact/experiments/<run-id>"
@@ -75,17 +87,7 @@ python -m uvicorn us_visa.api.main:app --host 127.0.0.1 --port 8081
 
 Dashboard: http://127.0.0.1:8081 · API documentation: http://127.0.0.1:8081/docs
 
-A locally reproduced model may have a different artifact version. The complete research dashboard is available only with the matching registered version in the [diagnostics report](reports/research/diagnostics_report.json). Authorized S3 loading and container instructions are in [deployment.md](docs/deployment.md).
-
-## Research
-
-| Report | Reproduction command |
-| --- | --- |
-| [Repeated CV](reports/research/comparison_report.json) | `python -m scripts.compare_models` |
-| [Nested CV](reports/research/nested_report.json) | `python -m scripts.tune_models --comparison-report "<comparison-output-path>"` |
-| [Fixed-model diagnostics](reports/research/diagnostics_report.json) | `python -m scripts.analyze_frozen_model --version "<trusted-version>"` |
-
-The diagnostic run requires the verified model in the local cache. Reports include probability calibration, precision–recall and ROC curves, permutation importance, subgroup uncertainty and distribution sensitivity. These commands do not promote a model.
+A reproduced model may have a different artifact version. The full research dashboard requires the model version recorded in the diagnostics report. For Docker and authorized S3 access, see [deployment.md](docs/deployment.md).
 
 ## Tests
 
@@ -96,6 +98,6 @@ node tests/frontend_research.test.cjs
 node tests/frontend_scenarios.test.cjs
 ```
 
-The [CI workflow](.github/workflows/ci.yml) defines Windows research tests, Linux serving tests and a Docker smoke test with a synthetic model fixture.
+[GitHub Actions](.github/workflows/ci.yml) runs Windows research tests, Linux serving tests and a Docker smoke test with a synthetic model fixture.
 
 [License](LICENSE)
