@@ -1,4 +1,4 @@
-# Architecture
+﻿# Architecture
 
 ![System architecture](system-overview.svg)
 
@@ -48,4 +48,3 @@ Get-ChildItem docs/architecture/*.dot | ForEach-Object {
 }
 ```
 
-[Course reference diagrams](../../flowcharts/) are retained separately.
